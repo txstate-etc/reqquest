@@ -20,6 +20,7 @@
   export let onAcceptanceNavigate: ((requestId: string) => void) | undefined = undefined
 
   $: statusInfo = getAppRequestStatusInfo(request.status, request.phase, request.closedAt)
+  $: hideProgramStatuses = request.status === 'CANCELLED' || request.status === 'WITHDRAWN'
   $: firstInvalidatedPrompt = promptsNeedingCorrection(request.applications
     .flatMap(app => app.requirements)
     .flatMap(req => req.prompts))[0]
@@ -36,6 +37,7 @@
   }
 </script>
 
+<div class="app-request-card">
 <Card
   title={request.period.name}
   subhead={`Started: ${longNumericTime(request.createdAt)}`}
@@ -65,11 +67,13 @@
         <div class="program-status py-2 px-4 mb-4">
           <div class="flex items-center">
             <span class="font-medium">{application.title}</span>
-            <div class="tagwrap">
-              <TagSet tags={appStatusTags} />
-            </div>
-            {#if (application.status === 'PENDING' || application.status === 'ELIGIBLE') && warningReqs.length > 0}
-              <WarningIconYellow size={20} />
+            {#if !hideProgramStatuses}
+              <div class="tagwrap">
+                <TagSet tags={appStatusTags} />
+              </div>
+              {#if (application.status === 'PENDING' || application.status === 'ELIGIBLE') && warningReqs.length > 0}
+                <WarningIconYellow size={20} />
+              {/if}
             {/if}
 
             <!-- Acceptance buttons -->
@@ -82,12 +86,12 @@
           </div>
 
           <!-- Status reason -->
-          {#if application.statusReason && application.status !== 'INELIGIBLE' && invalidatedPrompts.length === 0}
+          {#if !hideProgramStatuses && application.statusReason && application.status !== 'INELIGIBLE' && invalidatedPrompts.length === 0}
             <p class="status-reason mt-2 mb-0 text-sm">{application.statusReason}</p>
           {/if}
 
           <!-- Warnings for PENDING/ELIGIBLE applications -->
-          {#if (application.status === 'PENDING' || application.status === 'ELIGIBLE') && warningReqs.length > 0}
+          {#if !hideProgramStatuses && (application.status === 'PENDING' || application.status === 'ELIGIBLE') && warningReqs.length > 0}
             <StatusMessageList
               items={warningReqs.map(r => ({ id: r.id, message: r.statusReason! }))}
               variant="warning"
@@ -95,7 +99,7 @@
           {/if}
 
           <!-- Failed requirements for INELIGIBLE applications -->
-          {#if application.status === 'INELIGIBLE' && application.requirements}
+          {#if !hideProgramStatuses && application.status === 'INELIGIBLE' && application.requirements}
             {@const failedRequirements = application.requirements.filter(req => req.status === 'DISQUALIFYING' && req.statusReason)}
             <StatusMessageList
               items={failedRequirements.map(r => ({ id: r.id, message: r.statusReason! }))}
@@ -103,7 +107,7 @@
           {/if}
 
           <!-- Corrections needed for non-INELIGIBLE applications -->
-          {#if invalidatedPrompts.length > 0}
+          {#if !hideProgramStatuses && invalidatedPrompts.length > 0}
             <StatusMessageList
               items={invalidatedPrompts.map(p => ({ id: p.id, message: p.invalidatedReason ?? DEFAULT_INVALIDATED_REASON }))}
               accordionTitle="Multiple corrections needed" />
@@ -131,8 +135,31 @@
     </div>
   </div>
 </Card>
+</div>
 
 <style>
+  .app-request-card {
+    display: contents;
+  }
+  .app-request-card :global(.card-header .bx--overflow-menu) {
+    background-color: var(--btn-secondary);
+    box-shadow: inset 0 0 0 2px var(--btn-secondary-color), inset 0 0 0 2px var(--cds-ui-background, #ffffff);
+  }
+  .app-request-card :global(.card-header .bx--overflow-menu .bx--overflow-menu__icon) {
+    fill: var(--btn-secondary-color);
+  }
+  .app-request-card :global(.card-header .bx--overflow-menu:hover) {
+    background-color: var(--btn-secondary--hover);
+  }
+  .app-request-card :global(.card-header .bx--overflow-menu:active),
+  .app-request-card :global(.card-header .bx--overflow-menu.bx--overflow-menu--open) {
+    background-color: var(--btn-secondary--active);
+    box-shadow: inset 0 0 0 2px var(--btn-secondary-color), inset 0 0 0 2px var(--cds-ui-background, #ffffff);
+  }
+  .app-request-card :global(.card-header .bx--overflow-menu:focus) {
+    box-shadow: inset 0 0 0 2px var(--cds-focus, #0f62fe), inset 0 0 0 2px var(--cds-ui-background, #ffffff);
+  }
+
   /* Global styles for external component overrides */
   :global(.tagwrap .tag-set > *) {
     max-width: 100% !important;
