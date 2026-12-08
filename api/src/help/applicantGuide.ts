@@ -1,9 +1,9 @@
 import { parse } from 'acorn'
 import {
-  appConfig, applicantRequirementTypes, programRegistry, promptRegistry, requirementRegistry, RequirementType,
+  appConfig, applicantRequirementTypes, programRegistry, resolveProgramLabels, promptRegistry, requirementRegistry, RequirementType,
   type PromptDefinitionProcessed, type RequirementDefinitionProcessed
 } from '../internal.js'
-import { codeBlock, getPeriodSections, setApplicantGuideScope, type ApplicantGuideScope } from './applicantGuidePeriods.js'
+import { alsoShownAs, codeBlock, getPeriodSections, setApplicantGuideScope, type ApplicantGuideScope } from './applicantGuidePeriods.js'
 
 /**
  * The applicant guide is a Markdown document written for AI agents: an applicant points their
@@ -163,6 +163,7 @@ function renderGuideParts (): { preamble: string, body: string, scope: Applicant
     '- You cannot see the applicant\'s answers or the current state of their request. Ask them what the screen shows.',
     '- Program names, values labelled "default settings", and which programs and requirements are in use can be changed by administrators for each application period. "Application periods" below lists what each period changes; apply the applicant\'s period over everything else in this document, and if the application displays something different again, trust the application.',
     '- Requirements can be switched off for a period. If the applicant never sees something described here, that is expected.',
+    '- A program can appear under a shorter name in menus and lists. Names given as "also shown as" belong to the same program.',
     '- This document covers only the applicant\'s side. What staff do during review is not described here, and you should not guess at it.',
     '',
     '## How applying works',
@@ -198,6 +199,8 @@ function renderGuideParts (): { preamble: string, body: string, scope: Applicant
   if (!programs.length) out.push('No programs with applicant requirements are currently defined.', '')
   for (const { program, requirements: reqs } of programs) {
     out.push(`### ${program.title}`, '')
+    const otherNames = alsoShownAs(resolveProgramLabels(program))
+    if (otherNames) out.push(`Also shown as: ${otherNames}`, '')
     if (program.applicantDescription) out.push(program.applicantDescription, '')
     if (program.eligibilityDescription) out.push(`**Eligibility:** ${program.eligibilityDescription}`, '')
     out.push('Requirements, in the order they are evaluated:', '')
@@ -300,7 +303,7 @@ function renderGuideParts (): { preamble: string, body: string, scope: Applicant
     preamble,
     body: out.join('\n'),
     scope: {
-      programs: programs.map(({ program, requirements: reqs }) => ({ key: program.key, title: program.title, requirementKeys: reqs.map(req => req.key) })),
+      programs: programs.map(({ program, requirements: reqs }) => ({ key: program.key, ...resolveProgramLabels(program), requirementKeys: reqs.map(req => req.key) })),
       requirements,
       prompts
     }

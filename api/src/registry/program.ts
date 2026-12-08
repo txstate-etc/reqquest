@@ -50,6 +50,9 @@ export interface ProgramDefinition {
    * Like `title`, it can be overridden per period and must not match another program's name. When
    * neither the definition nor the period sets one, the program's title in that period is used. For
    * the short title in a given period, use `Application.shortTitle` or `PeriodProgram.shortTitle`.
+   *
+   * When `appConfig.applicantGuide` is on, it is published in the guide as another name for the
+   * program, so an applicant's AI assistant recognises it.
    */
   shortTitle?: string
   /**

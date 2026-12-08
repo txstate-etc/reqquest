@@ -37,3 +37,14 @@ test.describe('Applicant guide', { tag: '@all' }, () => {
     await expect(reviewerPage.getByText(/AI assistant/)).toHaveCount(0)
   })
 })
+
+test.describe('Applicant guide program names', { tag: '@default' }, () => {
+  test('Anyone - a program\'s short title is listed as another name for it', async ({ playwright }) => {
+    const anonymous = await playwright.request.newContext()
+    const guide = await (await anonymous.get('http://api/help/applicant-guide.md')).text()
+    // "Adopt a Cat" is defined with shortTitle "Cat"; it shows in the Programs section and in each period
+    expect(guide).toContain('### Adopt a Cat\n\nAlso shown as: "Cat"')
+    expect(guide).toMatch(/\*\*Adopt a Cat\*\* \(`adopt_a_cat_program`\), also shown as "Cat"/)
+    await anonymous.dispose()
+  })
+})

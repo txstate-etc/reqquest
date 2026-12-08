@@ -18,7 +18,7 @@ import {
 
 /** The applicant-side definitions the guide describes; nothing outside it may be published. */
 export interface ApplicantGuideScope {
-  programs: { key: string, title: string, requirementKeys: string[] }[]
+  programs: { key: string, title: string, navTitle: string, shortTitle: string, requirementKeys: string[] }[]
   requirements: Map<string, RequirementDefinitionProcessed>
   prompts: Map<string, PromptDefinitionProcessed>
 }
@@ -26,7 +26,7 @@ export interface ApplicantGuideScope {
 interface GuidePeriod {
   period: Period
   /** absent when the period has no row for the program, which evaluation treats as enabled */
-  programs: Record<string, { title: string, enabled: boolean } | undefined>
+  programs: Record<string, { title: string, navTitle: string, shortTitle: string, enabled: boolean } | undefined>
   /** `${programKey}.${requirementKey}` for every pair switched off */
   disabledRequirements: Set<string>
   /** stored settings by definition key; a key with no row is absent */
@@ -37,6 +37,10 @@ export function codeBlock (lang: string, body: string) {
   // a longer fence keeps a body that itself contains ``` from closing the block early
   const fence = body.includes('```') ? '````' : '```'
   return [fence + lang, body, fence]
+}
+
+export function alsoShownAs (names: { title: string, navTitle: string, shortTitle: string }) {
+  return [...new Set([names.navTitle, names.shortTitle])].filter(name => name && name !== names.title).map(name => `"${name}"`).join(', ')
 }
 
 function hasContent (value: unknown) {
@@ -68,7 +72,7 @@ async function loadGuidePeriods (scope: ApplicantGuideScope): Promise<GuidePerio
 
   return periods.map(period => {
     const programs: GuidePeriod['programs'] = {}
-    for (const pp of periodPrograms) if (pp.periodId === period.id) programs[pp.key] = { title: pp.title, enabled: pp.enabled }
+    for (const pp of periodPrograms) if (pp.periodId === period.id) programs[pp.key] = { title: pp.title, navTitle: pp.navTitle, shortTitle: pp.shortTitle, enabled: pp.enabled }
     const disabledRequirements = new Set(periodRequirements.filter(ppr => ppr.periodId === period.id && !ppr.enabled).map(ppr => `${ppr.programKey}.${ppr.key}`))
     const config: Record<string, any> = {}
     for (const row of configRows) if (row.periodId === period.id) config[row.definitionKey] = row.data
@@ -90,8 +94,10 @@ function renderPeriod ({ period, programs, disabledRequirements, config }: Guide
     out.push('Programs in this period:', '')
     for (const program of scope.programs) {
       const periodProgram = programs[program.key]
-      const title = periodProgram?.title ?? program.title
-      const renamed = title !== program.title ? ` - the rest of this guide calls it "${program.title}"` : ''
+      const names = periodProgram ?? program
+      const title = names.title
+      const otherNames = alsoShownAs(names)
+      const renamed = (otherNames ? `, also shown as ${otherNames}` : '') + (title !== program.title ? ` - the rest of this guide calls it "${program.title}"` : '')
       if (periodProgram?.enabled === false) {
         out.push(`- **${title}** (\`${program.key}\`)${renamed}: not offered in this period.`)
         continue
