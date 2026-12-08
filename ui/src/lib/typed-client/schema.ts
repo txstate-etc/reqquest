@@ -14,6 +14,8 @@ export type Scalars = {
 }
 
 export interface Access {
+    /** The applicant guide for AI agents is being served at /help/applicant-guide.md. Not a permission: the guide is public. The UI offers applicants a way to hand it to their AI assistant when this is true. */
+    applicantGuide: Scalars['Boolean']
     /** Current user may create a new app request on behalf of another user and should be shown the Create App Request button on the reviewer dashboard or main app request list. */
     createAppRequestOther: Scalars['Boolean']
     /** Current user may create a new app request for themselves and should be shown the Create App Request button. */
@@ -1038,6 +1040,8 @@ export interface ValidatedResponse {
 }
 
 export interface AccessGenqlSelection{
+    /** The applicant guide for AI agents is being served at /help/applicant-guide.md. Not a permission: the guide is public. The UI offers applicants a way to hand it to their AI assistant when this is true. */
+    applicantGuide?: boolean | number
     /** Current user may create a new app request on behalf of another user and should be shown the Create App Request button on the reviewer dashboard or main app request list. */
     createAppRequestOther?: boolean | number
     /** Current user may create a new app request for themselves and should be shown the Create App Request button. */

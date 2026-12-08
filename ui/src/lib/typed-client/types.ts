@@ -21,6 +21,9 @@ export default {
     ],
     "types": {
         "Access": {
+            "applicantGuide": [
+                48
+            ],
             "createAppRequestOther": [
                 48
             ],

@@ -120,6 +120,10 @@ export interface AppDefinition {
    * off, and applicant-side settings that differ from the defaults. Unreviewed and closed periods
    * are left out.
    *
+   * Turning this on also adds an entry to the UI's profile menu, for applicants, that gives them a
+   * prompt pointing their own AI assistant at the guide. There is no separate UI switch; the UI's
+   * `aiAssistantMenuLabel` only changes the entry's text.
+   *
    * If you authenticate with `authenticateAll`, add `/help/applicant-guide.md` to `exceptRoutes` or
    * the route will answer 401.
    */

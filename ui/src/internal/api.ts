@@ -53,6 +53,7 @@ class API extends APIBase {
         viewPeriodManagement: true,
         viewReviewerInterface: true,
         viewApplicantDashboard: true,
+        applicantGuide: true,
         viewAppRequestList: true,
         createAppRequestSelf: true,
         createAppRequestOther: true,

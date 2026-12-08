@@ -23,6 +23,10 @@ import { codeBlock, getPeriodSections, setApplicantGuideScope, type ApplicantGui
 
 let cachedGuide: { preamble: string, body: string } | undefined
 
+export function hasApplicantGuide () {
+  return cachedGuide != null
+}
+
 /** The whole guide, or undefined when it was never built. */
 export async function getApplicantGuide () {
   if (!cachedGuide) return undefined
