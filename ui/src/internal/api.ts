@@ -221,6 +221,7 @@ class API extends APIBase {
         applications: {
           id: true,
           title: true,
+          shortTitle: true,
           programKey: true,
           status: true,
           rescindedStatus: true
@@ -879,6 +880,7 @@ class API extends APIBase {
         updatedAt: true,
         applications: {
           title: true,
+          shortTitle: true,
           programKey: true,
           status: true,
           rescindedStatus: true
@@ -1441,6 +1443,7 @@ class API extends APIBase {
           key: true,
           title: true,
           navTitle: true,
+          shortTitle: true,
           enabled: true,
           configuration: {
             data: true,
