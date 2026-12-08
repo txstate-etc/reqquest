@@ -933,6 +933,9 @@ export default {
             "restoredReason": [
                 95
             ],
+            "shortTitle": [
+                95
+            ],
             "status": [
                 46
             ],
@@ -2033,6 +2036,9 @@ export default {
             "requirements": [
                 78
             ],
+            "shortTitle": [
+                95
+            ],
             "title": [
                 95
             ],
@@ -2145,6 +2151,9 @@ export default {
                 56
             ],
             "navTitle": [
+                95
+            ],
+            "shortTitle": [
                 95
             ],
             "title": [
