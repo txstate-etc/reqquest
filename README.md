@@ -623,7 +623,8 @@ them.
 
 On the reviewer screen, the answer that caused a correction shows a notice beneath it naming what
 the applicant has to correct, the reason given, and whether the review of that program is waiting
-on it. An application is not held when the invalidated answer can no longer change its outcome,
+on it. The notice is hidden while that reviewer answer has itself been invalidated, so only the
+reason it needs re-review shows. An application is not held when the invalidated answer can no longer change its outcome,
 for instance when an earlier requirement has already disqualified it.
 
 At present the applicant can only make the correction once the request has been returned to them.

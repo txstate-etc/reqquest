@@ -378,7 +378,7 @@
             {@const dtid = `dt-title-${prompt.id}`}
             {@const disabled = isPromptDisabled(application, section, requirement, prompt)}
             {#snippet correctionsCausedNotice()}
-              {#if prompt.correctionsCaused.length}
+              {#if prompt.correctionsCaused.length && !prompt.invalidated}
                 <InlineNotification class="corrections-caused" kind="warning" title="Correction required from the applicant" lowContrast hideCloseButton>
                   <div class="corrections-caused-detail">
                     {#each prompt.correctionsCaused as correction (correction.promptKey)}
