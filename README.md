@@ -290,6 +290,12 @@ requirement failed); no reviewer ever touched it, so it skips non-blocking workf
 stage genuinely does not apply to a denied application, have its requirement return NOT_APPLICABLE
 rather than leaving it PENDING, or the request will never complete.
 
+Returning a request to the applicant takes every application out of its blocking workflow stage. The
+applicant may then change any pre-submit answer, so once they resubmit, the review starts over: the
+PREAPPROVAL and APPROVAL requirements are evaluated again against the new answers and a reviewer
+advances each application back into workflow. Reviewer answers are kept, so a stage that is still
+satisfied only needs to be advanced through again.
+
 * PREQUAL
 
   The app request has not finished pre-qualification yet. Since pre-qualification determines which applications
