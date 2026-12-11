@@ -117,6 +117,8 @@ export class AppRequest {
     this.dataVersion = row.dataVersion
     this.readyToComplete = !!row.computedReadyToComplete
     this.awaitingCorrection = !!row.computedAwaitingCorrection
+    this.correctionsRequestedAt = row.correctionsRequestedAt ? DateTime.fromJSDate(row.correctionsRequestedAt) : undefined
+    this.snapshotAt = row.snapshotAt ? DateTime.fromJSDate(row.snapshotAt) : undefined
   }
 
   @Field(type => ID)
@@ -146,6 +148,11 @@ export class AppRequest {
   @Field({ description: 'True when at least one reachable prompt anywhere on this request has been invalidated and must be re-answered. Status and phase are computed from the answers on file, so use this flag to explain that the request is held back awaiting a correction.' })
   awaitingCorrection: boolean
 
+  @Field({ nullable: true, description: 'When a reviewer released the outstanding corrections to the applicant, who may then fix them while the request stays in review. Null when nothing is released. It clears itself once the applicant has nothing left to correct, so a later invalidation has to be released again.' })
+  correctionsRequestedAt?: DateTime
+
+  /** when the request was last returned to the applicant, while the snapshot taken then is still on file. It is what makes a request reclaimable. */
+  snapshotAt?: DateTime
   periodClosesAt?: DateTime
   periodArchivesAt?: DateTime
   periodOpensAt: DateTime
@@ -343,6 +350,12 @@ export class AppRequestFilter {
   @Field({ nullable: true, description: 'Only return appRequests that have had their review started. true -> return review started, false -> return not started. Note that this is NOT mutually exclusive with complete or closed, it very simply means that a non-applicant has taken an action on it.' })
   reviewStarted?: boolean
 
+  @Field({ nullable: true, description: 'true -> only return appRequests whose corrections have been released to the applicant and are still outstanding. false -> only return appRequests that are not waiting on the applicant for corrections.' })
+  correctionsRequested?: boolean
+
+  @Field({ nullable: true, description: 'true -> only return appRequests that are with the applicant because a reviewer returned them, and have not been resubmitted or reclaimed since. false -> exclude those. This is not a status: such a request keeps its real status, and this only tells it apart from one that has never been submitted.' })
+  returnedToApplicant?: boolean
+
   internalIds?: number[]
   userInternalIds?: number[]
 }
@@ -377,6 +390,93 @@ export class PromptStatusReason {
   fieldReasons!: PromptFieldReason[]
 }
 
+@ObjectType({ description: 'A prompt affected by an unsaved correction.' })
+export class CorrectionImpactPrompt {
+  @Field()
+  promptKey!: string
+
+  @Field()
+  title!: string
+}
+
+@ObjectType({ description: 'A program an unsaved correction would make ineligible.' })
+export class CorrectionImpactProgram {
+  @Field()
+  programKey!: string
+
+  @Field()
+  title!: string
+
+  @Field({ nullable: true, description: 'The reason given by the requirement that would disqualify the program.' })
+  reason?: string
+}
+
+@ObjectType({ description: 'What saving a correction would change beyond the corrected prompt, so the applicant can be warned first.' })
+export class CorrectionImpact {
+  @Field(type => [CorrectionImpactPrompt], { description: 'Questions the applicant has not answered that would become required.' })
+  newPrompts!: CorrectionImpactPrompt[]
+
+  @Field(type => [CorrectionImpactPrompt], { description: 'Questions that become relevant again and hold an earlier answer, which the applicant will be asked to confirm.' })
+  confirmPrompts!: CorrectionImpactPrompt[]
+
+  @Field(type => [CorrectionImpactPrompt], { description: 'Questions that would become required but are read by more than one applicant requirement, so they cannot be answered while corrections are released; the reviewer will have to return the request to the applicant.' })
+  needsReturnPrompts!: CorrectionImpactPrompt[]
+
+  @Field(type => [CorrectionImpactProgram], { description: 'Programs that one of the applicant\'s own requirements would disqualify.' })
+  disqualifiedPrograms!: CorrectionImpactProgram[]
+}
+
+export enum CorrectionState {
+  NOT_CORRECTED = 'NOT_CORRECTED',
+  UNANSWERED = 'UNANSWERED',
+  NEEDS_CONFIRMATION = 'NEEDS_CONFIRMATION',
+  NEEDS_RETURN = 'NEEDS_RETURN'
+}
+registerEnumType(CorrectionState, {
+  name: 'CorrectionState',
+  description: 'Why a prompt is still waiting on the applicant after corrections were released.',
+  valuesConfig: {
+    [CorrectionState.NOT_CORRECTED]: { description: 'The answer was invalidated and the applicant has not corrected it yet.' },
+    [CorrectionState.UNANSWERED]: { description: 'A question that became required, usually because of a correction, and has not been answered.' },
+    [CorrectionState.NEEDS_CONFIRMATION]: { description: 'A correction brought this question back with an earlier answer on file, which the applicant has to confirm or change.' },
+    [CorrectionState.NEEDS_RETURN]: { description: 'The answer is read by more than one applicant requirement, so it cannot be corrected while the request stays in review. The request has to be returned to the applicant.' }
+  }
+})
+
+@ObjectType({ description: 'One prompt the applicant still has to deal with after corrections were released.' })
+export class CorrectionOutstanding {
+  @Field()
+  promptKey!: string
+
+  @Field()
+  title!: string
+
+  @Field(type => CorrectionState)
+  state!: CorrectionState
+
+  @Field({ nullable: true, description: 'The reason shown to the applicant, when the answer was invalidated.' })
+  reason?: string
+
+  @Field(type => [String], { description: 'Titles of the applications that cannot advance until this prompt is dealt with.' })
+  programsHeld!: string[]
+}
+
+export enum ReclaimOutcome {
+  SUBMIT_CURRENT = 'SUBMIT_CURRENT',
+  RESTORE_UNCHANGED = 'RESTORE_UNCHANGED',
+  REVERT_DISCARD = 'REVERT_DISCARD'
+}
+
+registerEnumType(ReclaimOutcome, {
+  name: 'ReclaimOutcome',
+  description: 'What reclaiming a request that was returned to the applicant does with whatever the applicant has done to it since.',
+  valuesConfig: {
+    SUBMIT_CURRENT: { description: 'The applicant could submit the request as it stands, so it goes into review with their current answers, exactly as if they had submitted it.' },
+    RESTORE_UNCHANGED: { description: 'The request cannot be submitted as it stands, but the applicant has changed no answer since it was returned. It goes back into review as it was.' },
+    REVERT_DISCARD: { description: 'The applicant has changed answers and left the request unable to be submitted. Reclaiming restores the version that was returned and discards their changes, so it must be confirmed with discardChanges.' }
+  }
+})
+
 @ObjectType()
 export class ValidatedAppRequestResponse extends ValidatedResponse {
   @Field(type => AppRequest, { nullable: true })
@@ -384,6 +484,15 @@ export class ValidatedAppRequestResponse extends ValidatedResponse {
 
   @Field(type => [PromptStatusReason], { nullable: true, description: 'Returned by updatePrompt: what each requirement has to say about the prompt being updated. With validateOnly this reflects the unsaved answer, evaluated without being stored, so a form can show requirement feedback as the user types; otherwise it reflects what was just saved. Null from other mutations.' })
   statusReasons?: PromptStatusReason[]
+
+  @Field(type => CorrectionImpact, { nullable: true, description: 'Returned by updatePrompt with validateOnly while the applicant is correcting a submitted request: what saving this answer would do beyond the prompt itself. Null when there is nothing to warn about.' })
+  correctionImpact?: CorrectionImpact
+
+  @Field(type => ReclaimOutcome, { nullable: true, description: 'Returned by reclaimFromApplicant: what the reclaim did. Null from other mutations, and when the reclaim was refused.' })
+  reclaimOutcome?: ReclaimOutcome
+
+  @Field(type => Boolean, { nullable: true, description: 'Returned by reclaimFromApplicant: whether an email telling the applicant was queued. False when the template is disabled or the applicant has no email address. Null from other mutations, and when the reclaim was refused.' })
+  applicantNotified?: boolean
 }
 
 @ObjectType()

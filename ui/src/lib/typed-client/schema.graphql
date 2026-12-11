@@ -400,9 +400,14 @@ type AppRequest {
   applicant: AccessUser!
 
   """
-  The applications on this request, one per program. Pass programKeys to receive only some of them - a screen that shows one program should not download every program's requirement and prompt tree.
+  The applications on this request, one per program. Pass programKeys and/or statuses to receive only some of them: a screen that shows one program should not download every program's requirement and prompt tree, and a list filtered with AppRequestFilter.programKeys / applicationStatuses can pass the same values here to receive only the applications that matched. When both are given the same application must match both, as in the filter.
   """
-  applications(programKeys: [String!]): [Application!]!
+  applications(
+    programKeys: [String!]
+
+    """Only applications matching one of these entries (OR)."""
+    statuses: [ApplicationStatusFilter!]
+  ): [Application!]!
 
   """
   True when at least one reachable prompt anywhere on this request has been invalidated and must be re-answered. Status and phase are computed from the answers on file, so use this flag to explain that the request is held back awaiting a correction.
@@ -413,6 +418,21 @@ type AppRequest {
   Date that this request was considered closed and no longer editable. If active or re-opened, will be null. If closed again, will be the second closure date.
   """
   closedAt: DateTime
+
+  """
+  When the applicant last saved an answer since corrections were released, so a reviewer can tell a correction in progress from one that has stalled. Null when nothing is released, the applicant has saved nothing yet, or the viewer is not a reviewer.
+  """
+  correctionsLastApplicantSaveAt: DateTime
+
+  """
+  The prompts still waiting on the applicant while the request is in review: invalidated answers, follow-up questions a correction revealed, and earlier answers a correction brought back that need confirming. Listed whether or not they have been released yet (see correctionsRequestedAt), across every application, with the programs each one holds. Prompts the applicant could not act on are left out - for example one locked by another program that is already past review. Empty for non-reviewers.
+  """
+  correctionsOutstanding: [CorrectionOutstanding!]!
+
+  """
+  When a reviewer released the outstanding corrections to the applicant, who may then fix them while the request stays in review. Null when nothing is released. It clears itself once the applicant has nothing left to correct, so a later invalidation has to be released again.
+  """
+  correctionsRequestedAt: DateTime
   createdAt: DateTime!
 
   """
@@ -463,6 +483,16 @@ type AppRequest {
   Retrieve a specific prompt by its ID. This is useful for the UI to get the full prompt data and configuration when trying to edit an individual prompt. We don't want to be downloading all the config data for everything up front.
   """
   prompt(promptId: ID!): RequirementPrompt!
+
+  """
+  What reclaiming this request from the applicant would do right now (see reclaimFromApplicant), so a reviewer can be warned before the applicant's changes are discarded. Null unless the viewer may reclaim it.
+  """
+  reclaimOutcome: ReclaimOutcome
+
+  """
+  When this request was last returned to the applicant, while it is still with them. Null once it has been submitted again or reclaimed, and on a request returned before returns were recorded.
+  """
+  returnedToApplicantAt: DateTime
   status: AppRequestStatus!
 
   """
@@ -510,9 +540,19 @@ type AppRequestActions {
   createPersistentNote: Boolean!
 
   """
+  User may take this app request back into review from the applicant it was returned to. Only true while the request is with the applicant after a return.
+  """
+  reclaimFromApplicant: Boolean!
+
+  """
   User may reopen this app request, whether as the owner or as a reviewer/admin.
   """
   reopen: Boolean!
+
+  """
+  User may release the outstanding corrections to the applicant right now: the request is in review, nothing is released yet, and at least one outstanding correction is one the applicant can act on.
+  """
+  requestCorrections: Boolean!
 
   """User may return this app request to the applicant phase."""
   returnToApplicant: Boolean!
@@ -545,6 +585,11 @@ type AppRequestActions {
   User is able to see the applicant UI. i.e. they are the applicant and the request is in the appropriate phase.
   """
   viewApplyUI: Boolean!
+
+  """
+  User is able to see the corrections UI: they are the applicant, the request is still in review, and a reviewer has released corrections to them.
+  """
+  viewCorrectionsUI: Boolean!
 }
 
 type AppRequestActivity {
@@ -635,9 +680,19 @@ type AppRequestApplicableActions {
   completeReview: Boolean!
 
   """
+  User holds the permission to reclaim this app request from the applicant after it has been returned to them.
+  """
+  reclaimFromApplicant: Boolean!
+
+  """
   User holds the permission to reopen this app request, whether as the owner or as a reviewer/admin.
   """
   reopen: Boolean!
+
+  """
+  User holds the permission to release corrections to the applicant while this app request stays in review.
+  """
+  requestCorrections: Boolean!
 
   """
   User holds the permission to return this app request to the applicant phase.
@@ -706,6 +761,11 @@ input AppRequestFilter {
   """
   complete: Boolean
 
+  """
+  true -> only return appRequests whose corrections have been released to the applicant and are still outstanding. false -> only return appRequests that are not waiting on the applicant for corrections.
+  """
+  correctionsRequested: Boolean
+
   """Only return appRequests that were created after this date."""
   createdAfter: DateTime
 
@@ -732,6 +792,11 @@ input AppRequestFilter {
   Only return appRequests where at least one application is in one of the given rescinded states. Rescinding is per-application, so this is independent of the appRequest status.
   """
   rescindedStatus: [ApplicationRescindedStatus!]
+
+  """
+  true -> only return appRequests that are with the applicant because a reviewer returned them, and have not been resubmitted or reclaimed since. false -> exclude those. This is not a status: such a request keeps its real status, and this only tells it apart from one that has never been submitted.
+  """
+  returnedToApplicant: Boolean
 
   """
   Only return appRequests that have had their review started. true -> return review started, false -> return not started. Note that this is NOT mutually exclusive with complete or closed, it very simply means that a non-applicant has taken an action on it.
@@ -1380,8 +1445,90 @@ type CorrectionCaused {
   """The reason given for the invalidation."""
   reason: String
 
+  """
+  True when the invalidated answer is read by more than one applicant requirement, so it cannot be sent as a targeted correction: the request has to be returned to the applicant for it to change.
+  """
+  requiresReturn: Boolean!
+
   """The title of the prompt that was invalidated."""
   title: String!
+}
+
+"""
+What saving a correction would change beyond the corrected prompt, so the applicant can be warned first.
+"""
+type CorrectionImpact {
+  """
+  Questions that become relevant again and hold an earlier answer, which the applicant will be asked to confirm.
+  """
+  confirmPrompts: [CorrectionImpactPrompt!]!
+
+  """
+  Programs that one of the applicant's own requirements would disqualify.
+  """
+  disqualifiedPrograms: [CorrectionImpactProgram!]!
+
+  """
+  Questions that would become required but are read by more than one applicant requirement, so they cannot be answered while corrections are released; the reviewer will have to return the request to the applicant.
+  """
+  needsReturnPrompts: [CorrectionImpactPrompt!]!
+
+  """Questions the applicant has not answered that would become required."""
+  newPrompts: [CorrectionImpactPrompt!]!
+}
+
+"""A program an unsaved correction would make ineligible."""
+type CorrectionImpactProgram {
+  programKey: String!
+
+  """The reason given by the requirement that would disqualify the program."""
+  reason: String
+  title: String!
+}
+
+"""A prompt affected by an unsaved correction."""
+type CorrectionImpactPrompt {
+  promptKey: String!
+  title: String!
+}
+
+"""
+One prompt the applicant still has to deal with after corrections were released.
+"""
+type CorrectionOutstanding {
+  """
+  Titles of the applications that cannot advance until this prompt is dealt with.
+  """
+  programsHeld: [String!]!
+  promptKey: String!
+
+  """The reason shown to the applicant, when the answer was invalidated."""
+  reason: String
+  state: CorrectionState!
+  title: String!
+}
+
+"""
+Why a prompt is still waiting on the applicant after corrections were released.
+"""
+enum CorrectionState {
+  """
+  A correction brought this question back with an earlier answer on file, which the applicant has to confirm or change.
+  """
+  NEEDS_CONFIRMATION
+
+  """
+  The answer is read by more than one applicant requirement, so it cannot be corrected while the request stays in review. The request has to be returned to the applicant.
+  """
+  NEEDS_RETURN
+
+  """The answer was invalidated and the applicant has not corrected it yet."""
+  NOT_CORRECTED
+
+  """
+  A question that became required, usually because of a correction, and has not been answered.
+  """
+  UNANSWERED
 }
 
 """
@@ -1606,6 +1753,18 @@ type Mutation {
   markPeriodReviewed(periodId: ID!, validateOnly: Boolean): ValidatedPeriodResponse!
 
   """
+  Take a request back into review from the applicant it was returned to, for when they do not resubmit it. Only available while the version that was returned is still on file, which it is from the return until the next submission. If the applicant could submit the request as it stands, it goes into review with their current answers. Otherwise the returned version is restored; when that would discard answers the applicant has changed, discardChanges must be true or the mutation reports an error and does nothing. See AppRequest.reclaimOutcome to know beforehand. Either way the request is reviewed again as a resubmission is.
+  """
+  reclaimFromApplicant(
+    appRequestId: ID!
+
+    """
+    Confirms that the applicant's changes since the return may be discarded.
+    """
+    discardChanges: Boolean
+  ): ValidatedAppRequestResponse!
+
+  """
   Reopen the app request. This is only available if the app request is in a state that allows reopening.
   """
   reopenAppRequest(appRequestId: ID!): ValidatedAppRequestResponse!
@@ -1615,6 +1774,11 @@ type Mutation {
   """
   reopenApplication(applicationId: ID!): ValidatedAppRequestResponse!
 
+  """
+  Release the outstanding corrections to the applicant while the app request stays in the review phase. The applicant may then change only the invalidated answers, answer any follow-up question a change reveals, and confirm an earlier answer a change brings back - each once. Reviewers keep working meanwhile. The release closes on its own when nothing is left for the applicant, so a later invalidation has to be released again. Sends the applicant one email listing what needs attention.
+  """
+  requestCorrections(appRequestId: ID!): ValidatedAppRequestResponse!
+
   """Rescinds the approved and/or accepted application."""
   rescind(applicationId: ID!, reason: String!, validateOnly: Boolean): ValidatedAppRequestResponse!
 
@@ -1622,7 +1786,7 @@ type Mutation {
   restore(applicationId: ID!, reason: String!, validateOnly: Boolean): ValidatedAppRequestResponse!
 
   """
-  Return the app request to the applicant phase. This is only available if the app request is in a state that allows returning.
+  Return the app request to the applicant phase. This is only available if the app request is in a state that allows returning. Any application in a blocking workflow stage is taken out of it: once resubmitted the request is reviewed again from the start and must be advanced back into workflow. Reviewer answers are kept.
   """
   returnToApplicant(appRequestId: ID!): ValidatedAppRequestResponse!
 
@@ -2142,6 +2306,26 @@ type Query {
 }
 
 """
+What reclaiming a request that was returned to the applicant does with whatever the applicant has done to it since.
+"""
+enum ReclaimOutcome {
+  """
+  The request cannot be submitted as it stands, but the applicant has changed no answer since it was returned. It goes back into review as it was.
+  """
+  RESTORE_UNCHANGED
+
+  """
+  The applicant has changed answers and left the request unable to be submitted. Reclaiming restores the version that was returned and discards their changes, so it must be confirmed with discardChanges.
+  """
+  REVERT_DISCARD
+
+  """
+  The applicant could submit the request as it stands, so it goes into review with their current answers, exactly as if they had submitted it.
+  """
+  SUBMIT_CURRENT
+}
+
+"""
 One answer a requirement holds responsible for its current status, optionally narrowed to specific form fields.
 """
 type RequirementBlame {
@@ -2185,7 +2369,7 @@ type RequirementPrompt {
   configurationData: JsonData!
 
   """
-  The answers on this app request that the answer to this prompt invalidated and that still await correction, each with whether it keeps this prompt's application from advancing. Empty for anyone not viewing as a reviewer.
+  The applicant answers on this app request that the answer to this prompt invalidated and that still await correction (reviewer prompts it invalidated are not listed - they show as invalidated on their own rows), each with whether it keeps this prompt's application from advancing. Empty for anyone not viewing as a reviewer.
   """
   correctionsCaused: [CorrectionCaused!]!
 
@@ -2296,6 +2480,10 @@ type RequirementPrompt {
 }
 
 type RequirementPromptActions {
+  """
+  True when the applicant, under released corrections, may re-save this answer unchanged to confirm it but not change it: a correction brought it back and other applicant requirements also read it.
+  """
+  confirmOnly: Boolean!
   update: Boolean!
 }
 
@@ -2394,7 +2582,22 @@ type ValidatedAnnouncementResponse {
 
 type ValidatedAppRequestResponse {
   appRequest: AppRequest
+
+  """
+  Returned by reclaimFromApplicant: whether an email telling the applicant was queued. False when the template is disabled or the applicant has no email address. Null from other mutations, and when the reclaim was refused.
+  """
+  applicantNotified: Boolean
+
+  """
+  Returned by updatePrompt with validateOnly while the applicant is correcting a submitted request: what saving this answer would do beyond the prompt itself. Null when there is nothing to warn about.
+  """
+  correctionImpact: CorrectionImpact
   messages: [MutationMessage!]!
+
+  """
+  Returned by reclaimFromApplicant: what the reclaim did. Null from other mutations, and when the reclaim was refused.
+  """
+  reclaimOutcome: ReclaimOutcome
 
   """
   Returned by updatePrompt: what each requirement has to say about the prompt being updated. With validateOnly this reflects the unsaved answer, evaluated without being stored, so a form can show requirement feedback as the user types; otherwise it reflects what was just saved. Null from other mutations.

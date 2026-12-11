@@ -95,6 +95,7 @@ export class RequirementPrompt extends Prompt {
     this.workflowStage = row.workflowStage ?? undefined
     this.applicationWorkflowStage = row.applicationWorkflowStage ?? undefined
     this.applicationPhase = row.applicationPhase
+    this.correctionsRequested = !!row.correctionsRequestedAt
   }
 
   static clone (prompt: RequirementPrompt) {
@@ -122,7 +123,9 @@ export class RequirementPrompt extends Prompt {
       awaitingCorrection: prompt.awaitingCorrection ? 1 : 0,
       visibility: prompt.visibility,
       applicationPhase: prompt.applicationPhase,
-      workflowStage: prompt.workflowStage
+      workflowStage: prompt.workflowStage,
+      applicationWorkflowStage: prompt.applicationWorkflowStage,
+      correctionsRequestedAt: prompt.correctionsRequested ? new Date() : null
     })
   }
 
@@ -172,6 +175,7 @@ export class RequirementPrompt extends Prompt {
   applicationWorkflowStage?: string
   applicationPhase: ApplicationPhase
   locked: boolean
+  correctionsRequested: boolean
 }
 
 @ObjectType()
@@ -193,6 +197,9 @@ export class CorrectionCaused {
 
   @Field(type => [String], { description: 'Titles of the other applications on the request that the invalidated answer keeps from advancing.' })
   otherProgramsHeld!: string[]
+
+  @Field({ description: 'True when the invalidated answer is read by more than one applicant requirement, so it cannot be sent as a targeted correction: the request has to be returned to the applicant for it to change.' })
+  requiresReturn!: boolean
 }
 
 @InputType()

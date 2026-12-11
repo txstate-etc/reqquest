@@ -131,15 +131,27 @@ test.describe.serial('Reviewer dashboard tabs and list', { tag: '@default' }, ()
     const avgTile = reviewerPage.locator('.stat-tile', { hasText: 'Avg. time to finish review' })
     if (data.applicationMetrics.toDecision.avg != null) await expect(avgTile).toContainText(/(\d+ (day|hour|minute)s?|under a minute)/)
     else await expect(avgTile).toContainText('--:--')
-    // the tabs sit at the bottom of the tile row
+    await expect(reviewerPage.getByRole('radio', { name: /^Returned to Applicant \(\d+\)$/ })).toBeVisible()
+    // the tabs sit at the bottom of the tile row; four tabs do not fit beside three tiles here, so they scroll in the room left
+    const fullSize = reviewerPage.viewportSize()!
     const [tabBox, tileBox] = await Promise.all([pendingTab.boundingBox(), reviewerPage.locator('.stat-tile', { hasText: 'First time application' }).boundingBox()])
     expect(Math.abs((tabBox!.y + tabBox!.height) - (tileBox!.y + tileBox!.height))).toBeLessThan(6)
     // on a narrow screen the row wraps and the tabs drop below the tiles, staying directly above the intro panel
-    const fullSize = reviewerPage.viewportSize()!
     await reviewerPage.setViewportSize({ width: 700, height: fullSize.height })
     const [narrowTab, narrowTile] = await Promise.all([pendingTab.boundingBox(), reviewerPage.locator('.stat-tile', { hasText: 'First time application' }).boundingBox()])
     expect(narrowTab!.y).toBeGreaterThanOrEqual(narrowTile!.y + narrowTile!.height)
     await reviewerPage.setViewportSize(fullSize)
+
+    // the last tab is reached through the tab scroller at this width, and is still beside the tiles once chosen
+    const returnedTab = reviewerPage.getByRole('radio', { name: /^Returned to Applicant \(\d+\)$/ })
+    await returnedTab.click()
+    await expect(reviewerPage.getByRole('heading', { name: 'Returned to applicant' })).toBeVisible()
+    // polled: choosing the tab scrolls it into the scroller smoothly, and until that settles its box still lies under the tiles
+    const tileRowBox = (await reviewerPage.locator('.stat-tile', { hasText: 'First time application' }).boundingBox())!
+    await expect.poll(async () => { const box = (await returnedTab.boundingBox())!; return box.x + box.width }, { message: 'the chosen tab scrolls fully into the room beside the tiles' }).toBeLessThanOrEqual(tileRowBox.x)
+    const returnedBox = (await returnedTab.boundingBox())!
+    expect(Math.abs((returnedBox.y + returnedBox.height) - (tileRowBox.y + tileRowBox.height))).toBeLessThan(6)
+    await expect(reviewerPage.getByRole('button', { name: 'Scroll left' })).toBeEnabled()
 
     await reviewerPage.getByRole('radio', { name: /^In Review \(\d+\)$/ }).click()
     await expect(reviewerPage).toHaveURL(/t\.status\.0=REVIEW_IN_PROGRESS/)
@@ -180,7 +192,11 @@ test.describe.serial('Reviewer dashboard tabs and list', { tag: '@default' }, ()
     // the cat program defines a shortTitle, which the inline cell uses; the dog program falls back to its title
     await expect(programCell).toContainText('Cat')
     await expect(programCell).not.toContainText('Adopt a Cat')
-    await expect(programCell.locator('[role="listitem"].bx--tag', { hasText: 'Pending' })).toHaveCount(2)
+    // each program is a maroon tag carrying its name; the column no longer shows a status per program
+    const programTags = programCell.locator('[role="listitem"].bx--tag.bg-tagmaroon-80')
+    await expect(programTags).toHaveCount(2)
+    expect((await programTags.allInnerTexts()).map(t => t.trim()).sort()).toEqual(['Adopt a Dog', 'Cat'])
+    await expect(programCell.locator('.bx--tag', { hasText: 'Pending' })).toHaveCount(0)
     await expect(programCell.locator('.bx--tag', { hasText: /programs$/ })).toHaveCount(0)
 
     // dates split into a date line and a time line
@@ -196,6 +212,8 @@ test.describe.serial('Reviewer dashboard tabs and list', { tag: '@default' }, ()
     await expect(detail).toContainText('Programs')
     await expect(detail).toContainText('Adopt a Dog')
     await expect(detail).toContainText('Adopt a Cat')
+    // the expanded list is where each program's status still shows
+    await expect(detail.locator('[role="listitem"].bx--tag', { hasText: 'Pending' })).toHaveCount(2)
     await row.getByRole('button', { name: 'Collapse Row' }).click()
     // ColumnList keeps an empty detail cell in every expandable row and only drops its contents on collapse
     await expect(row.getByRole('button', { name: 'Expand Row' })).toBeVisible()
@@ -242,6 +260,82 @@ test.describe.serial('Reviewer dashboard tabs and list', { tag: '@default' }, ()
     await expect(closedTag).toBeVisible()
     const row = reviewerPage.locator('.column-list-row').filter({ has: closedTag })
     await expect(row.locator('.column-list-col.program [role="listitem"].bx--tag', { hasText: /^\s*Closed\s*$/ })).toHaveCount(1)
+  })
+
+  test('Reviewer - applications can be asked for by program and by status, the same application matching both', async ({ reviewerRequest }) => {
+    const shown = async (args: string) => {
+      const { appRequests } = await reviewerRequest.graphql<{ appRequests: { applications: { programKey: string }[] }[] }>(`
+        query ($ids: [ID!]) { appRequests(filter: { ids: $ids }) { applications${args} { programKey } } }
+      `, { ids: [appRequestId] })
+      return appRequests[0].applications.map(a => a.programKey).sort()
+    }
+    // unsubmitted, so both of its programs are PENDING
+    expect(await shown('')).toEqual(['adopt_a_cat_program', 'adopt_a_dog_program'])
+    expect(await shown('(programKeys: ["adopt_a_dog_program"])')).toEqual(['adopt_a_dog_program'])
+    expect(await shown('(statuses: [{ status: PENDING }])')).toEqual(['adopt_a_cat_program', 'adopt_a_dog_program'])
+    expect(await shown('(statuses: [{ status: ELIGIBLE }, { status: ELIGIBLE, rescindedStatus: RESCINDED }])')).toEqual([])
+    expect(await shown('(programKeys: ["adopt_a_dog_program"], statuses: [{ status: PENDING }])')).toEqual(['adopt_a_dog_program'])
+    expect(await shown('(programKeys: ["adopt_a_dog_program"], statuses: [{ status: INELIGIBLE }])')).toEqual([])
+  })
+
+  test('Reviewer - "Only show selected programs" is on by default and limits each row to the programs that matched', async ({ reviewerPage }) => {
+    const requestTag = reviewerPage.locator('[role="listitem"].bx--tag', { hasText: new RegExp(`^\\s*${appRequestId}\\s*$`) })
+    const row = reviewerPage.locator('.column-list-row').filter({ has: requestTag })
+    const programCell = row.locator('.column-list-col.program')
+    const openFilters = async () => {
+      await reviewerPage.getByRole('button', { name: /^(Filter |\d+\s*active filters?, edit filters for )/ }).click()
+      return reviewerPage.locator('dialog[open]')
+    }
+
+    // no program filter chosen: nothing is "selected", so the checked box hides nothing
+    await reviewerPage.goto(`/dashboards/reviewer?f.status.0=STARTED&f.periodIds.0=${periodId}`)
+    await expect(programCell).toContainText('Adopt a Dog')
+    await expect(programCell).toContainText('Cat')
+
+    // with the Program filter on the dog program, the cat program is left out of the cell and of the expanded list
+    await reviewerPage.goto(`/dashboards/reviewer?f.status.0=STARTED&f.periodIds.0=${periodId}&f.programKeys.0=adopt_a_dog_program`)
+    await expect(programCell).toContainText('Adopt a Dog')
+    await expect(programCell).not.toContainText('Cat')
+    await row.getByRole('button', { name: 'Expand Row' }).click()
+    const detail = row.locator('.column-list-expandable')
+    await expect(detail).toContainText('Adopt a Dog')
+    await expect(detail).not.toContainText('Adopt a Cat')
+
+    // the checkbox is the last filter, and checked without anything in the URL
+    let dialog = await openFilters()
+    const checkbox = dialog.getByRole('checkbox', { name: 'Only show selected programs' })
+    await expect(checkbox).toBeChecked()
+    expect((await dialog.locator('.bx--checkbox-label-text').allInnerTexts()).map(t => t.trim())).toEqual(['Closed or Cancelled only', 'Only show selected programs'])
+    expect(reviewerPage.url()).not.toContain('onlySelectedPrograms')
+
+    // unchecked: the same request is listed, now with every one of its programs
+    await dialog.getByText('Only show selected programs', { exact: true }).click()
+    await expect(checkbox).not.toBeChecked()
+    await dialog.getByRole('button', { name: 'Apply' }).click()
+    await expect(reviewerPage).toHaveURL(/f\.onlySelectedPrograms=false/)
+    await expect(reviewerPage).toHaveURL(/f\.programKeys\.0=adopt_a_dog_program/)
+    await expect(programCell).toContainText('Adopt a Dog')
+    await expect(programCell).toContainText('Cat')
+
+    // and it reopens unchecked; checking it again narrows the row again
+    dialog = await openFilters()
+    await expect(dialog.getByRole('checkbox', { name: 'Only show selected programs' })).not.toBeChecked()
+    await dialog.getByText('Only show selected programs', { exact: true }).click()
+    await dialog.getByRole('button', { name: 'Apply' }).click()
+    await expect(reviewerPage).toHaveURL(/f\.onlySelectedPrograms=true/)
+    await expect(programCell).toContainText('Adopt a Dog')
+    await expect(programCell).not.toContainText('Cat')
+
+    // "Clear filters" drops it from the URL with the rest, which is the checked default again
+    await reviewerPage.getByRole('button', { name: 'Clear filters' }).click()
+    await expect(reviewerPage).not.toHaveURL(/onlySelectedPrograms|programKeys/)
+    dialog = await openFilters()
+    await expect(dialog.getByRole('checkbox', { name: 'Only show selected programs' })).toBeChecked()
+    await reviewerPage.keyboard.press('Escape')
+
+    // it is a display choice, not a filter: on its own it does not turn the tab counts into "y of x"
+    await reviewerPage.goto('/dashboards/reviewer?t.status.0=PREAPPROVAL&t.status.1=APPROVAL&f.onlySelectedPrograms=false')
+    await expect(reviewerPage.getByRole('radio', { name: /^Review Pending \(\d+\)$/ })).toBeVisible()
   })
 
   test('Reviewer - tab counts read "y of x" while search or other filters are active', async ({ reviewerPage, reviewerRequest }) => {

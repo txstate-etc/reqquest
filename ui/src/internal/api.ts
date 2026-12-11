@@ -8,7 +8,7 @@ import {
   createClient, enumAppRequestIndexDestination, enumIneligiblePhases, enumPromptVisibility, enumRequirementStatus, enumRequirementType,
   type AccessRoleGrantCreate, type AccessRoleGrantUpdate, type AccessRoleGroup, type AccessRoleInput, type AccessUserFilter,
   type AppRequestActivityFilters, type AppRequestFilter, type IneligiblePhases, type Pagination, type PeriodUpdate, type PromptVisibility,
-  type RequirementStatus, type RequirementType, type PhaseChangeMutations, type CompletionStatus, type StatusReason,
+  type RequirementStatus, type RequirementType, type PhaseChangeMutations, type CompletionStatus, type StatusReason, type CorrectionImpact,
   type PeriodFilters, fieldReasonsForPrompt
 } from '@reqquest/ui'
 import { applicantVisiblePromptVisibilities } from './status-utils.js'
@@ -132,6 +132,7 @@ class API extends APIBase {
         createdAt: true,
         updatedAt: true,
         closedAt: true,
+        correctionsRequestedAt: true,
         applicant: {
           login: true,
           fullname: true,
@@ -159,10 +160,14 @@ class API extends APIBase {
             statusReason: true,
             prompts: {
               id: true,
+              key: true,
+              title: true,
+              answered: true,
               visibility: true,
               moot: true,
               invalidated: true,
-              invalidatedReason: true
+              invalidatedReason: true,
+              actions: { update: true }
             }
           }
         },
@@ -172,14 +177,19 @@ class API extends APIBase {
           reopen: true,
           returnToApplicant: true,
           returnToOffer: true,
-          submit: true
+          submit: true,
+          viewCorrectionsUI: true
         }
       }
     })
     return response.appRequests
   }
 
-  async getReviewerDashboardRequests (filter: AppRequestFilter = {}, paged?: Pagination) {
+  async getReviewerDashboardRequests (filter: AppRequestFilter = {}, paged?: Pagination, shownApplications?: { programKeys?: AppRequestFilter['programKeys'], statuses?: AppRequestFilter['applicationStatuses'] }) {
+    const applicationArgs = {
+      ...(shownApplications?.programKeys?.length ? { programKeys: shownApplications.programKeys } : {}),
+      ...(shownApplications?.statuses?.length ? { statuses: shownApplications.statuses } : {})
+    }
     const response = await this.client.query({
       __name: 'GetReviewerDashboardRequests',
       appRequestIndexes: {
@@ -201,6 +211,7 @@ class API extends APIBase {
         createdAt: true,
         updatedAt: true,
         closedAt: true,
+        returnedToApplicantAt: true,
         indexCategories: {
           __args: { for: enumAppRequestIndexDestination.REVIEWER_DASHBOARD },
           categoryLabel: true,
@@ -219,6 +230,7 @@ class API extends APIBase {
           name: true
         },
         applications: {
+          ...(Object.keys(applicationArgs).length ? { __args: applicationArgs } : {}),
           id: true,
           title: true,
           shortTitle: true,
@@ -309,7 +321,8 @@ class API extends APIBase {
               configurationData: true,
               gatheredConfigData: true,
               invalidated: true,
-              invalidatedReason: true
+              invalidatedReason: true,
+              actions: { confirmOnly: true }
         }
       }
     }) 
@@ -333,7 +346,7 @@ class API extends APIBase {
   }
 
   async updatePrompt (promptId: string, data: any, validateOnly: boolean, dataVersion?: number, overrideInvalidated?: boolean) {
-    const response = await this.graphqlWithUploads<{ updatePrompt: MutationResponseFromAPI & { statusReasons?: StatusReason[] | null } }>(`
+    const response = await this.graphqlWithUploads<{ updatePrompt: MutationResponseFromAPI & { statusReasons?: StatusReason[] | null, correctionImpact?: CorrectionImpact | null } }>(`
       mutation UpdatePrompt($promptId: ID!, $data: JsonData!, $validateOnly: Boolean!, $dataVersion: Int, $overrideInvalidated: Boolean) {
         updatePrompt(promptId: $promptId, data: $data, validateOnly: $validateOnly, dataVersion: $dataVersion, overrideInvalidated: $overrideInvalidated) {
           success
@@ -357,10 +370,16 @@ class API extends APIBase {
               status
             }
           }
+          correctionImpact {
+            newPrompts { promptKey title }
+            needsReturnPrompts { promptKey title }
+            confirmPrompts { promptKey title }
+            disqualifiedPrograms { programKey title reason }
+          }
         }
       }
     `, { promptId, data, validateOnly, dataVersion, overrideInvalidated })
-    return { ...this.mutationForDialog(response.updatePrompt), data: response.updatePrompt.appRequest.data, dataVersion: response.updatePrompt.appRequest.dataVersion as number | undefined, statusReasons: response.updatePrompt.statusReasons ?? undefined }
+    return { ...this.mutationForDialog(response.updatePrompt), data: response.updatePrompt.appRequest.data, dataVersion: response.updatePrompt.appRequest.dataVersion as number | undefined, statusReasons: response.updatePrompt.statusReasons ?? undefined, correctionImpact: response.updatePrompt.correctionImpact ?? undefined }
   }
 
   async updateConfiguration (periodId: string, definitionKey: string, data: any, validateOnly: boolean) {
@@ -555,6 +574,7 @@ class API extends APIBase {
         status: true,
         phase: true,
         closedAt: true,
+        correctionsRequestedAt: true,
         data: true,
         dataVersion: true,
         period: {
@@ -588,13 +608,15 @@ class API extends APIBase {
               moot: true,
               invalidated: true,
               invalidatedReason: true,
-              optOut: true
+              optOut: true,
+              actions: { update: true }
             }
           }
         },
         actions: {
           viewApplyUI: true,
-          viewAcceptUI: true
+          viewAcceptUI: true,
+          viewCorrectionsUI: true
         }
       }
     })
@@ -657,6 +679,24 @@ class API extends APIBase {
       }
     `, { appRequestId })
     return this.mutationForDialog(response[phaseChange])
+  }
+
+  async reclaimFromApplicant (appRequestId: string, discardChanges?: boolean) {
+    const response = await this.client.mutation({
+      __name: 'ReclaimFromApplicant',
+      reclaimFromApplicant: {
+        __args: { appRequestId, discardChanges },
+        success: true,
+        reclaimOutcome: true,
+        applicantNotified: true,
+        messages: {
+          message: true,
+          type: true,
+          arg: true
+        }
+      }
+    })
+    return { ...this.mutationForDialog(response.reclaimFromApplicant), reclaimOutcome: response.reclaimFromApplicant.reclaimOutcome, applicantNotified: response.reclaimFromApplicant.applicantNotified }
   }
 
   async cancelAppRequest (appRequestId: string, dataVersion?: number) {
@@ -878,6 +918,7 @@ class API extends APIBase {
         createdAt: true,
         closedAt: true,
         updatedAt: true,
+        correctionsRequestedAt: true,
         applications: {
           title: true,
           shortTitle: true,
@@ -977,6 +1018,17 @@ class API extends APIBase {
         status: true,
         phase: true,
         closedAt: true,
+        correctionsRequestedAt: true,
+        correctionsLastApplicantSaveAt: true,
+        reclaimOutcome: true,
+        returnedToApplicantAt: true,
+        correctionsOutstanding: {
+          promptKey: true,
+          title: true,
+          state: true,
+          reason: true,
+          programsHeld: true
+        },
         applicant: {
           login: true,
           fullname: true,
@@ -1008,6 +1060,8 @@ class API extends APIBase {
           completeRequest: true,
           completeReview: true,
           reopen: true,
+          reclaimFromApplicant: true,
+          requestCorrections: true,
           returnToApplicant: true,
           returnToNonBlocking: true,
           returnToOffer: true,
@@ -1020,6 +1074,8 @@ class API extends APIBase {
           completeRequest: true,
           completeReview: true,
           reopen: true,
+          reclaimFromApplicant: true,
+          requestCorrections: true,
           returnToApplicant: true,
           returnToNonBlocking: true,
           returnToOffer: true,
@@ -1105,7 +1161,8 @@ class API extends APIBase {
                 title: true,
                 reason: true,
                 holdsApplication: true,
-                otherProgramsHeld: true
+                otherProgramsHeld: true,
+                requiresReturn: true
               },
               optOut: true,
               noDisplay: true,

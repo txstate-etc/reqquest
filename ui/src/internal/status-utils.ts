@@ -469,6 +469,14 @@ export function correctionHoldSummary (corrections: { holdsApplication: boolean,
   return others.length ? `${here} Also holding: ${others.join(', ')}.` : here
 }
 
+// what a reviewer is told when an answer of theirs sent back an answer too broad for a targeted correction
+export function correctionReturnSummary (corrections: { title: string, requiresReturn: boolean }[]) {
+  const titles = corrections.filter(c => c.requiresReturn).map(c => c.title)
+  if (!titles.length) return undefined
+  const one = titles.length === 1
+  return `${titles.join(', ')} ${one ? 'is' : 'are'} used by more than one requirement, so ${one ? 'it' : 'they'} can't be corrected on ${one ? 'its' : 'their'} own. Return the request to the applicant to have ${one ? 'it' : 'them'} changed.`
+}
+
 export const submissionRequirementTypes = new Set<RequirementType>([
   enumRequirementType.PREQUAL,
   enumRequirementType.QUALIFICATION,
@@ -519,4 +527,36 @@ export function getPeriodDisplayInfo (period: any) {
     closeDateMachineFormat: period.closeDate ?? new Date(noClosePeriodDate),
     canStartNew: status === 'open' && period.reviewed === true
   }
+}
+
+export interface CorrectionItem {
+  id: string
+  key: string
+  title: string
+  kind: 'correct' | 'confirm' | 'answer'
+  reason?: string
+  programs: string[]
+}
+
+const CORRECTION_CONFIRM_PREFIX = 'Your correction made this question relevant again.'
+
+export function correctionItems (applications: { title: string, requirements: { type: RequirementType, prompts: { id: string, key?: string, title: string, answered: boolean, invalidated: boolean, invalidatedReason?: string | null, actions: { update: boolean } }[] }[] }[]): CorrectionItem[] {
+  const items = new Map<string, CorrectionItem>()
+  for (const application of applications) {
+    for (const requirement of application.requirements) {
+      if (!submissionRequirementTypes.has(requirement.type)) continue
+      for (const prompt of requirement.prompts) {
+        if (!prompt.actions.update || (prompt.answered && !prompt.invalidated)) continue
+        const key = prompt.key ?? prompt.title
+        let item = items.get(key)
+        if (!item) {
+          const kind = !prompt.invalidated ? 'answer' : prompt.invalidatedReason?.startsWith(CORRECTION_CONFIRM_PREFIX) ? 'confirm' : 'correct'
+          item = { id: prompt.id, key, title: prompt.title, kind, reason: prompt.invalidated ? prompt.invalidatedReason ?? DEFAULT_INVALIDATED_REASON : undefined, programs: [] }
+          items.set(key, item)
+        }
+        if (!item.programs.includes(application.title)) item.programs.push(application.title)
+      }
+    }
+  }
+  return Array.from(items.values())
 }

@@ -3,11 +3,12 @@ import type { FastifyTxStateAuthInfo } from 'fastify-txstate'
 import type { GraphQLError } from 'graphql'
 import type { Queryable } from 'mysql2-async'
 import db from 'mysql2-async/db'
+import { createHash } from 'node:crypto'
 import { clone, isNotBlank, omit, stringify } from 'txstate-utils'
 import {
   ApplicationPhase, ApplicationRescindedStatus, ApplicationStatus, AppRequest, AppRequestActivity, AppRequestActivityFilters, AppRequestFilter,
   AppRequestPhase, AppRequestStatus, evaluateAppRequest, getApplications, getPeriodWorkflowStages, Pagination, PaginationInfoWithTotalItems, promptRegistry,
-  RQContext, type AppRequestData, advanceWorkflow, RequirementType, clearIneligiblePreSubmit, clearWorkflowStages, snapshotIneligiblePreSubmit
+  RQContext, type AppRequestData, advanceWorkflow, RequirementType, clearIneligiblePreSubmit, clearWorkflowStages, snapshotIneligiblePreSubmit, ReclaimOutcome
 } from '../internal.js'
 
 /**
@@ -40,6 +41,8 @@ export interface AppRequestRow {
   createdAt: Date
   updatedAt: Date
   submittedAt: Date | null
+  correctionsRequestedAt?: Date | null
+  snapshotAt?: Date | null
   closedAt: Date | null
   dataVersion: number
   periodClosesAt: Date | null
@@ -192,6 +195,15 @@ function processFilters (filter?: AppRequestFilter) {
     where.push('ar.reviewStarted = ?')
     binds.push(filter.reviewStarted ? 1 : 0)
   }
+  if (filter?.correctionsRequested != null) {
+    // the CSV route passes filters through from the query string, where a boolean arrives as text
+    where.push(String(filter.correctionsRequested) === 'true' ? 'ar.correctionsRequestedAt IS NOT NULL' : 'ar.correctionsRequestedAt IS NULL')
+  }
+  if (filter?.returnedToApplicant != null) {
+    // a view over the return snapshot rather than a status
+    binds.push(AppRequestPhase.STARTED)
+    where.push(`${String(filter.returnedToApplicant) === 'true' ? '' : 'NOT '}(ar.phase = ? AND EXISTS (SELECT 1 FROM app_request_snapshots rs WHERE rs.appRequestId = ar.id))`)
+  }
   if (filter?.complete != null) {
     if (filter.complete) where.push('ar.phase = ?')
     else where.push('ar.phase != ?')
@@ -200,7 +212,8 @@ function processFilters (filter?: AppRequestFilter) {
   return { joins, where, binds }
 }
 
-const appRequestColumns = `ar.id, ar.periodId, ar.userId, ar.reviewStarted, ar.status, ar.phase, ar.computedStatus, ar.createdAt, ar.updatedAt, ar.closedAt, ar.dataVersion, ar.computedReadyToComplete, ar.computedAwaitingCorrection,
+const appRequestColumns = `ar.id, ar.periodId, ar.userId, ar.reviewStarted, ar.status, ar.phase, ar.computedStatus, ar.createdAt, ar.updatedAt, ar.closedAt, ar.dataVersion, ar.computedReadyToComplete, ar.computedAwaitingCorrection, ar.correctionsRequestedAt,
+      (SELECT s.createdAt FROM app_request_snapshots s WHERE s.appRequestId = ar.id) AS snapshotAt,
       p.code AS periodCode, p.closeDate AS periodClosesAt, p.archiveDate AS periodArchivesAt, p.openDate AS periodOpensAt`
 
 export async function getAppRequestForEvaluation (internalId: number, tdb: Queryable) {
@@ -303,13 +316,15 @@ export function appRequestComputedRow (appRequest: AppRequest) {
   return {
     computedStatus: appRequest.status,
     computedReadyToComplete: appRequest.readyToComplete ? 1 : 0,
-    computedAwaitingCorrection: appRequest.awaitingCorrection ? 1 : 0
+    computedAwaitingCorrection: appRequest.awaitingCorrection ? 1 : 0,
+    correctionsRequested: appRequest.correctionsRequestedAt ? 1 : 0
   }
 }
 
 export async function updateAppRequestComputed (appRequest: AppRequest, db: Queryable) {
-  const { computedStatus, computedReadyToComplete, computedAwaitingCorrection } = appRequestComputedRow(appRequest)
-  await db.execute('UPDATE app_requests SET computedStatus = ?, computedReadyToComplete = ?, computedAwaitingCorrection = ? WHERE id = ?', [computedStatus, computedReadyToComplete, computedAwaitingCorrection, appRequest.internalId])
+  const { computedStatus, computedReadyToComplete, computedAwaitingCorrection, correctionsRequested } = appRequestComputedRow(appRequest)
+  // evaluation never opens a corrections release, it only closes one that has nothing left in it
+  await db.execute('UPDATE app_requests SET computedStatus = ?, computedReadyToComplete = ?, computedAwaitingCorrection = ?, correctionsRequestedAt = (CASE WHEN ? THEN correctionsRequestedAt ELSE NULL END) WHERE id = ?', [computedStatus, computedReadyToComplete, computedAwaitingCorrection, correctionsRequested, appRequest.internalId])
 }
 
 export async function createAppRequest (periodId: number, userId: number) {
@@ -327,12 +342,17 @@ export async function updateAppRequestData (appRequestId: number, data: AppReque
   return await evaluateAppRequest(appRequestId, tdb)
 }
 
+async function enterReview (appRequestId: number, db: Queryable) {
+  await clearAppRequestSnapshot(appRequestId, db)
+  await evaluateAppRequest(appRequestId, db)
+  await snapshotIneligiblePreSubmit(appRequestId, db)
+  return await autoAdvanceAfterSubmit(appRequestId, db)
+}
+
 export async function submitAppRequest (appRequestId: number) {
   return await appRequestTransaction(appRequestId, async db => {
     await db.update('UPDATE app_requests SET phase = ?, submittedData = data, submittedAt=NOW() WHERE id = ?', [AppRequestPhase.SUBMITTED, appRequestId])
-    await evaluateAppRequest(appRequestId, db)
-    await snapshotIneligiblePreSubmit(appRequestId, db)
-    return await autoAdvanceAfterSubmit(appRequestId, db)
+    return await enterReview(appRequestId, db)
   })
 }
 
@@ -364,12 +384,105 @@ export async function appRequestReturnToApplicant (appRequestId: number, dataVer
     const where = dataVersion != null ? ' AND dataVersion = ?' : ''
     const binds: any[] = [AppRequestPhase.STARTED, appRequestId]
     if (dataVersion != null) binds.push(dataVersion)
-    const updated = await db.update('UPDATE app_requests SET phase = ?, submittedAt = NULL WHERE id = ?' + where, binds)
+    await snapshotAppRequest(appRequestId, db)
+    const updated = await db.update('UPDATE app_requests SET phase = ?, submittedAt = NULL, correctionsRequestedAt = NULL WHERE id = ?' + where, binds)
     if (!updated) throw new Error('Someone else is working on the same request and made changes since you loaded. Reload the page to try again.')
     await clearIneligiblePreSubmit(appRequestId, db)
     await clearWorkflowStages(appRequestId, db)
     await evaluateAppRequest(appRequestId, db)
   })
+}
+
+export function appRequestDataChecksum (data: string | null | undefined) {
+  return createHash('sha256').update(stringify(data ? JSON.parse(data) : {})).digest('hex')
+}
+
+interface SnapshotPromptState { promptKey: string, invalidatedReason: string | null, invalidatedByPromptKey: string | null }
+interface AppRequestSnapshotRow { data: string | null, dataChecksum: string, submittedAt: Date | null, promptState: string, createdAt: Date }
+
+async function snapshotAppRequest (appRequestId: number, db: Queryable) {
+  const row = await db.getrow<{ data: string | null, submittedAt: Date | null }>('SELECT data, submittedAt FROM app_requests WHERE id = ?', [appRequestId])
+  if (!row) throw new Error(`AppRequest ${appRequestId} not found`)
+  const promptState = await db.getall<SnapshotPromptState>('SELECT DISTINCT promptKey, invalidatedReason, invalidatedByPromptKey FROM requirement_prompts WHERE appRequestId = ? AND invalidated = 1', [appRequestId])
+  await db.execute(
+    'REPLACE INTO app_request_snapshots (appRequestId, data, dataChecksum, submittedAt, promptState, createdAt) VALUES (?, ?, ?, ?, ?, NOW())',
+    [appRequestId, row.data, appRequestDataChecksum(row.data), row.submittedAt, JSON.stringify(promptState)]
+  )
+}
+
+async function clearAppRequestSnapshot (appRequestId: number, db: Queryable) {
+  await db.delete('DELETE FROM app_request_snapshots WHERE appRequestId = ?', [appRequestId])
+}
+
+async function loadReclaim (appRequestId: number, tdb: Queryable) {
+  const current = await tdb.getrow<{ phase: AppRequestPhase, computedStatus: AppRequestStatus, data: string | null }>('SELECT phase, computedStatus, data FROM app_requests WHERE id = ?', [appRequestId])
+  const snapshot = await tdb.getrow<AppRequestSnapshotRow>('SELECT data, dataChecksum, submittedAt, promptState, createdAt FROM app_request_snapshots WHERE appRequestId = ?', [appRequestId])
+  if (!current || !snapshot || current.phase !== AppRequestPhase.STARTED) return undefined
+  // the applicant could submit it as it stands, so their answers are what goes into review
+  let outcome = ReclaimOutcome.SUBMIT_CURRENT
+  if (current.computedStatus !== AppRequestStatus.READY_TO_SUBMIT) {
+    outcome = appRequestDataChecksum(current.data) === snapshot.dataChecksum ? ReclaimOutcome.RESTORE_UNCHANGED : ReclaimOutcome.REVERT_DISCARD
+  }
+  return { outcome, snapshot }
+}
+
+export async function getReclaimOutcome (appRequestId: number, tdb: Queryable = db) {
+  return (await loadReclaim(appRequestId, tdb))?.outcome
+}
+
+export class ReclaimNeedsConfirmationError extends Error {}
+
+export async function appRequestReclaim (appRequestId: number, discardChanges?: boolean) {
+  return await appRequestTransaction(appRequestId, async db => {
+    const reclaim = await loadReclaim(appRequestId, db)
+    if (!reclaim) throw new Error('This request has no returned version to reclaim. Reload the page to see its current state.')
+    const { outcome, snapshot } = reclaim
+    if (outcome === ReclaimOutcome.REVERT_DISCARD && !discardChanges) throw new ReclaimNeedsConfirmationError()
+    if (outcome === ReclaimOutcome.SUBMIT_CURRENT) {
+      await db.update('UPDATE app_requests SET phase = ?, submittedData = data, submittedAt = NOW(), dataVersion = dataVersion + 1 WHERE id = ?', [AppRequestPhase.SUBMITTED, appRequestId])
+    } else {
+      await db.update('UPDATE app_requests SET phase = ?, data = ?, submittedAt = ?, dataVersion = dataVersion + 1 WHERE id = ?', [AppRequestPhase.SUBMITTED, snapshot.data, snapshot.submittedAt, appRequestId])
+      await db.update('UPDATE requirement_prompts SET invalidated = 0, invalidatedReason = NULL, invalidatedByPromptKey = NULL WHERE appRequestId = ?', [appRequestId])
+      for (const p of JSON.parse(snapshot.promptState) as SnapshotPromptState[]) {
+        await db.update('UPDATE requirement_prompts SET invalidated = 1, invalidatedReason = ?, invalidatedByPromptKey = ? WHERE appRequestId = ? AND promptKey = ?', [p.invalidatedReason, p.invalidatedByPromptKey, appRequestId, p.promptKey])
+      }
+    }
+    const advanced = await enterReview(appRequestId, db)
+    return { outcome, returnedAt: snapshot.createdAt, advanced }
+  })
+}
+
+export async function appRequestRequestCorrections (appRequestId: number) {
+  await appRequestTransaction(appRequestId, async db => {
+    const updated = await db.update('UPDATE app_requests SET correctionsRequestedAt = NOW() WHERE id = ? AND phase = ? AND correctionsRequestedAt IS NULL', [appRequestId, AppRequestPhase.SUBMITTED])
+    if (!updated) throw new Error('Corrections cannot be requested on this request right now. Reload the page to see its current state.')
+    await evaluateAppRequest(appRequestId, db)
+  })
+}
+
+/**
+ * Restore a release that an evaluation closed part-way through a save. Only for the applicant's own
+ * save path, which flags further prompts after that evaluation; a reviewer opens a release with
+ * appRequestRequestCorrections.
+ */
+export async function reopenCorrectionsRelease (appRequestId: number, requestedAt: Date, tdb: Queryable) {
+  await tdb.update('UPDATE app_requests SET correctionsRequestedAt = ? WHERE id = ? AND phase = ?', [requestedAt, appRequestId, AppRequestPhase.SUBMITTED])
+}
+
+export const correctionsRequestedActivity = { action: 'Requested', description: 'Corrections from applicant' }
+
+/**
+ * When the applicant last saved an answer under the current corrections release, so a stalled
+ * correction can be told from an active one. Ordered by activity id against the release's own log
+ * entry rather than by time: timestamps are whole seconds, and a save made in the same second as the
+ * release, just before it, would otherwise count.
+ */
+export async function getLastApplicantSaveSinceRelease (appRequestId: number, userId: number, tdb: Queryable = db) {
+  return await tdb.getval<Date>(`
+    SELECT MAX(createdAt) FROM app_request_activity
+    WHERE appRequestId = ? AND userId = ? AND action = 'Updated'
+      AND id > (SELECT MAX(id) FROM app_request_activity WHERE appRequestId = ? AND action = ? AND description = ?)
+  `, [appRequestId, userId, appRequestId, correctionsRequestedActivity.action, correctionsRequestedActivity.description])
 }
 
 /** the final status of a completed request: the best outcome any of its applications reached */

@@ -12,7 +12,9 @@ import {
   reopenAppRequest, appRequestReturnToApplicant, acceptOffer, ApplicationService, RequirementPromptService,
   AppRequestPhase, appRequestReturnToOffer, appRequestReturnToReview, promptRegistry,
   PaginationInfoWithTotalItems, Pagination, appRequestComplete, appRequestReturnToNonBlocking,
-  countAppRequests, countAppRequestApplicants, getApplications, allApplicationsAutoCompleted, isPresubmissionIneligible, ApplicationPhase, programRegistry
+  countAppRequests, countAppRequestApplicants, getApplications, allApplicationsAutoCompleted, isPresubmissionIneligible, ApplicationPhase, programRegistry,
+  promptInCorrectionSet, correctionNeedsReturn, appRequestRequestCorrections, getLastApplicantSaveSinceRelease, correctionsRequestedActivity, RequirementPromptServiceInternal, MailService,
+  CORRECTION_CONFIRM_REASON, CorrectionState, appRequestReclaim, getReclaimOutcome, ReclaimOutcome, ReclaimNeedsConfirmationError, type Application, type CorrectionOutstanding, type RequirementPrompt
 } from '../internal.js'
 import { applicationPhaseNotifications, appRequestCreatedNotifications, appRequestNotifications } from '../util/notifications.js'
 
@@ -52,6 +54,10 @@ const activityByAppReqLoader = new OneToManyLoader({
   },
   extractKey: row => row.appRequestInternalId
 })
+
+function rowNeedsReturn (p: RequirementPrompt) {
+  return correctionNeedsReturn(p, p.requirementStatus, { phase: p.applicationPhase, workflowStageKey: p.applicationWorkflowStage })
+}
 
 export class AppRequestServiceInternal extends BaseService<AppRequest> {
   async find (filter?: AppRequestFilter, paged?: Pagination, pageInfo?: PaginationInfoWithTotalItems) {
@@ -352,6 +358,74 @@ export class AppRequestService extends AuthService<AppRequest> {
     return this.hasControl('AppRequest', 'return', appRequest.tags)
   }
 
+  mayReclaim (appRequest: AppRequest) {
+    if (!appRequest.snapshotAt) return false
+    if (appRequest.phase !== AppRequestPhase.STARTED) return false
+    if (this.isClosed(appRequest)) return false
+    if (this.isOwn(appRequest) && !this.hasControl('AppRequest', 'review_own', appRequest.tags)) return false
+    return this.hasControl('AppRequest', 'reclaim', appRequest.tags)
+  }
+
+  async reclaimOutcome (appRequest: AppRequest) {
+    if (!this.mayReclaim(appRequest)) return undefined
+    return await getReclaimOutcome(appRequest.internalId)
+  }
+
+  mayRequestCorrectionsEver (appRequest: AppRequest) {
+    if (this.isOwn(appRequest) && !this.hasControl('AppRequest', 'review_own', appRequest.tags)) return false
+    return this.hasControl('AppRequest', 'request_corrections', appRequest.tags)
+  }
+
+  // The prompts the applicant could act on if corrections were released or can, when they are.
+  async correctionSet (appRequest: AppRequest): Promise<RequirementPrompt[]> {
+    if (appRequest.phase !== AppRequestPhase.SUBMITTED || this.isClosed(appRequest)) return []
+    const prompts = await this.svc(RequirementPromptServiceInternal).findByAppRequest(appRequest)
+    return prompts.filter(p => promptInCorrectionSet(p, p.requirementStatus, { phase: p.applicationPhase, workflowStageKey: p.applicationWorkflowStage }))
+  }
+
+  async mayRequestCorrections (appRequest: AppRequest) {
+    if (this.isClosed(appRequest)) return false
+    if (appRequest.phase !== AppRequestPhase.SUBMITTED) return false
+    if (appRequest.correctionsRequestedAt) return false
+    if (!this.mayRequestCorrectionsEver(appRequest)) return false
+    const set = await this.correctionSet(appRequest)
+    // an answer too broad to correct in place needs the request returned, showing the rest would leave its program held anyway
+    return set.length > 0 && !set.some(rowNeedsReturn)
+  }
+
+  mayViewCorrections (appRequest: AppRequest) {
+    return this.isOwn(appRequest) && !this.isClosed(appRequest) && appRequest.phase === AppRequestPhase.SUBMITTED && appRequest.correctionsRequestedAt != null
+  }
+
+  async getCorrectionsOutstanding (appRequest: AppRequest): Promise<CorrectionOutstanding[]> {
+    if (!this.mayViewAsReviewer(appRequest)) return []
+    const rows = await this.correctionSet(appRequest)
+    if (!rows.length) return []
+    const applications = await this.svc(ApplicationService).findByAppRequest(appRequest)
+    const outstanding = new Map<string, CorrectionOutstanding>()
+    for (const row of rows) {
+      let entry = outstanding.get(row.key)
+      if (!entry) {
+        const state = rowNeedsReturn(row)
+          ? CorrectionState.NEEDS_RETURN
+          : !row.awaitingCorrection
+          ? CorrectionState.UNANSWERED
+          : row.invalidatedReason === CORRECTION_CONFIRM_REASON ? CorrectionState.NEEDS_CONFIRMATION : CorrectionState.NOT_CORRECTED
+        entry = { promptKey: row.key, title: row.title, state, reason: row.awaitingCorrection ? row.invalidatedReason : undefined, programsHeld: [] }
+        outstanding.set(row.key, entry)
+      }
+      const title = applications.find(a => a.internalId === row.applicationInternalId)?.title
+      if (title && !entry.programsHeld.includes(title)) entry.programsHeld.push(title)
+    }
+    return Array.from(outstanding.values())
+  }
+
+  async getCorrectionsLastApplicantSave (appRequest: AppRequest) {
+    if (!appRequest.correctionsRequestedAt || !this.mayViewAsReviewer(appRequest)) return undefined
+    const savedAt = await getLastApplicantSaveSinceRelease(appRequest.internalId, appRequest.userInternalId)
+    return savedAt ? DateTime.fromJSDate(savedAt) : undefined
+  }
+
   mayCompleteReview (appRequest: AppRequest) {
     if (this.isClosed(appRequest)) return false
     if (appRequest.phase !== AppRequestPhase.SUBMITTED) return false
@@ -434,6 +508,10 @@ export class AppRequestService extends AuthService<AppRequest> {
 
   applicableReturnToApplicant (appRequest: AppRequest) {
     return this.permittedAsReviewer(appRequest, 'return')
+  }
+
+  applicableReclaim (appRequest: AppRequest) {
+    return this.permittedAsReviewer(appRequest, 'reclaim')
   }
 
   applicableCompleteReview (appRequest: AppRequest) {
@@ -556,6 +634,35 @@ export class AppRequestService extends AuthService<AppRequest> {
     return AppRequestPhase.COMPLETE
   }
 
+  /**
+   * What follows a request entering review, whether the applicant submitted it or a reviewer reclaimed it:
+   * record the applications that advanced on their own, and complete the request or its review when nothing
+   * is left for a reviewer to do.
+   */
+  private async afterEnteringReview (appRequest: AppRequest, advanced: Application[], activity: ActivityEntry[]) {
+    // applications with no reviewer questions move into their first trailing phase on their own
+    for (const app of advanced) {
+      const stageTitle = programRegistry.getWorkflowStageByKey(app.workflowStageKey)?.title
+      activity.push({ action: 'Advanced', description: `${app.navTitle} to ${stageTitle ?? 'review complete'} automatically: no reviewer questions` })
+    }
+    const applications = await getApplications({ appRequestIds: [String(appRequest.internalId)] })
+    if (allApplicationsAutoCompleted(applications)) {
+      // when no program has anything left after submission, there is nothing for a reviewer to do, so the request completes now
+      // regardless of whether the period has acceptance or non-blocking workflow, since no application takes part in either
+      await appRequestComplete(appRequest.internalId)
+      activity.push({ action: 'Completed', description: 'Request automatically: no review required' })
+    } else if (applications.every(a => a.phase === ApplicationPhase.REVIEW_COMPLETE || a.phase === ApplicationPhase.COMPLETE || isPresubmissionIneligible(a))) {
+      // nothing had reviewer questions, so there is no review for anyone to complete by hand: the same step as Complete Review.
+      // an application ruled out before submission is skipped past review, so its reviewer questions do not hold the request
+      const [submitted] = await getAppRequests({ internalIds: [appRequest.internalId] })
+      if (submitted?.status === AppRequestStatus.REVIEW_COMPLETE) {
+        const nextPhase = this.reviewCompleteNextPhase(appRequest.periodId)
+        await appRequestMakeOffer(appRequest.internalId, nextPhase)
+        activity.push({ action: 'Completed', description: `Review automatically, advanced to ${phaseNames[nextPhase]}` })
+      }
+    }
+  }
+
   async submit (appRequest: AppRequest) {
     const activity: ActivityEntry[] = [{ action: 'Submitted', description: 'Request for review' }]
     return await this.phaseChange(appRequest,
@@ -563,28 +670,7 @@ export class AppRequestService extends AuthService<AppRequest> {
         if (!this.maySubmit(appRequest)) throw new Error('You may not submit this app request.')
       },
       async () => {
-        // applications with no reviewer questions move into their first trailing phase on their own
-        const advanced = await submitAppRequest(appRequest.internalId)
-        for (const app of advanced) {
-          const stageTitle = programRegistry.getWorkflowStageByKey(app.workflowStageKey)?.title
-          activity.push({ action: 'Advanced', description: `${app.navTitle} to ${stageTitle ?? 'review complete'} automatically: no reviewer questions` })
-        }
-        const applications = await getApplications({ appRequestIds: [String(appRequest.internalId)] })
-        if (allApplicationsAutoCompleted(applications)) {
-          // when no program has anything left after submission, there is nothing for a reviewer to do, so the request completes now
-          // regardless of whether the period has acceptance or non-blocking workflow, since no application takes part in either
-          await appRequestComplete(appRequest.internalId)
-          activity.push({ action: 'Completed', description: 'Request automatically: no review required' })
-        } else if (applications.every(a => a.phase === ApplicationPhase.REVIEW_COMPLETE || a.phase === ApplicationPhase.COMPLETE || isPresubmissionIneligible(a))) {
-          // nothing had reviewer questions, so there is no review for anyone to complete by hand: the same step as Complete Review.
-          // an application ruled out before submission is skipped past review, so its reviewer questions do not hold the request
-          const [submitted] = await getAppRequests({ internalIds: [appRequest.internalId] })
-          if (submitted?.status === AppRequestStatus.REVIEW_COMPLETE) {
-            const nextPhase = this.reviewCompleteNextPhase(appRequest.periodId)
-            await appRequestMakeOffer(appRequest.internalId, nextPhase)
-            activity.push({ action: 'Completed', description: `Review automatically, advanced to ${phaseNames[nextPhase]}` })
-          }
-        }
+        await this.afterEnteringReview(appRequest, await submitAppRequest(appRequest.internalId), activity)
       },
       activity
     )
@@ -637,6 +723,71 @@ export class AppRequestService extends AuthService<AppRequest> {
       },
       { action: 'Returned', description: 'Request to applicant' }
     )
+  }
+
+  // take a request back from the applicant it was returned to
+  async reclaim (appRequest: AppRequest, discardChanges?: boolean) {
+    const activity: ActivityEntry[] = []
+    let outcome: ReclaimOutcome | undefined
+    let returnedAt: DateTime | undefined
+    const response = await this.phaseChange(appRequest,
+      async () => {
+        if (!this.mayReclaim(appRequest)) throw new Error('You may not reclaim this app request.')
+      },
+      async response => {
+        try {
+          const reclaimed = await appRequestReclaim(appRequest.internalId, discardChanges)
+          outcome = reclaimed.outcome
+          returnedAt = DateTime.fromJSDate(reclaimed.returnedAt)
+          const returned = returnedAt.toFormat('yyyy-MM-dd')
+          const descriptions: Record<ReclaimOutcome, string> = {
+            [ReclaimOutcome.SUBMIT_CURRENT]: 'Request from applicant, with the applicant\'s current answers',
+            [ReclaimOutcome.RESTORE_UNCHANGED]: `Request from applicant, unchanged since it was returned ${returned}`,
+            [ReclaimOutcome.REVERT_DISCARD]: `Request from applicant, reverted to the version returned ${returned}: applicant's changes discarded`
+          }
+          activity.push({ action: 'Reclaimed', description: descriptions[reclaimed.outcome] })
+          await this.afterEnteringReview(appRequest, reclaimed.advanced, activity)
+        } catch (err) {
+          if (!(err instanceof ReclaimNeedsConfirmationError)) throw err
+          // the screen that sent this did not know: the applicant saved after it loaded
+          response.addMessage('The applicant has changed answers since this request was returned and it cannot be submitted as it stands. Reclaiming it would discard those changes, which has to be confirmed.', 'discardChanges', MutationMessageType.error)
+        }
+      },
+      activity
+    )
+    if (response.hasErrors() || !outcome) return response
+    response.reclaimOutcome = outcome
+    response.applicantNotified = false
+    try {
+      const dataLossWarning = outcome === ReclaimOutcome.REVERT_DISCARD
+        ? 'The changes you made after that date were incomplete, so they could not be kept. Your application has been restored to the version you previously submitted.'
+        : ''
+      const queued = await this.svc(MailService).sendmulti({ from: appConfig.emailConfig.from, userIds: [appRequest.userInternalId], templateKey: 'app_request_reclaimed', extra: { ...appConfig.emailConfig, returnedOn: returnedAt?.toFormat('DDDD'), dataLossWarning } })
+      response.applicantNotified = queued > 0
+    } catch (err) {
+      console.error(err)
+    }
+    return response
+  }
+
+  async requestCorrections (appRequest: AppRequest) {
+    if (!await this.mayRequestCorrections(appRequest)) throw new Error('You may not request corrections on this app request.')
+    const response = new ValidatedAppRequestResponse()
+    const released = await this.correctionSet(appRequest)
+    await appRequestRequestCorrections(appRequest.internalId)
+    await this.recordActivity(appRequest.internalId, correctionsRequestedActivity.action, { description: correctionsRequestedActivity.description })
+    this.loaders.clear()
+    response.appRequest = (await this.findById(appRequest.id))!
+    try {
+      const corrections = new Map<string, { title: string, reason: string }>()
+      for (const prompt of released.filter(p => !rowNeedsReturn(p))) {
+        if (!corrections.has(prompt.key)) corrections.set(prompt.key, { title: prompt.title, reason: (prompt.awaitingCorrection ? prompt.invalidatedReason : undefined) ?? 'Needs an answer.' })
+      }
+      await this.svc(MailService).sendmulti({ from: appConfig.emailConfig.from, userIds: [appRequest.userInternalId], templateKey: 'app_request_corrections', extra: { ...appConfig.emailConfig, corrections: Array.from(corrections.values()) } })
+    } catch (err) {
+      console.error(err)
+    }
+    return response
   }
 
   async acceptOffer (appRequest: AppRequest, dataVersion?: number) {

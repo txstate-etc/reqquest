@@ -23,6 +23,7 @@ import {
   PromptStatusReason,
   PromptVisibility,
   CorrectionCaused,
+  promptInCorrectionSet, promptInReleaseSet, correctsInPlace, correctionConfirmOnly, isApplicantCorrectable, evaluateAppRequest, CORRECTION_CONFIRM_REASON, CorrectionImpact, reopenCorrectionsRelease,
   type Application
 } from '../internal.js'
 import { DEFAULT_EXPIRY, SignedPackage, signJsonPackage, verifySignedJsonPackage } from '../util/crypto/hmac.js'
@@ -116,6 +117,64 @@ function inApplicantEditPhase (prompt: RequirementPrompt) {
   if (prompt.appRequestDbPhase === AppRequestPhase.STARTED) return preSubmitTypes.has(prompt.requirementType)
   if (prompt.appRequestDbPhase === AppRequestPhase.ACCEPTANCE) return prompt.requirementType === RequirementType.ACCEPTANCE
   return false
+}
+
+function rowInCorrectionSet (prompt: RequirementPrompt) {
+  return promptInCorrectionSet(prompt, prompt.requirementStatus, { phase: prompt.applicationPhase, workflowStageKey: prompt.applicationWorkflowStage })
+}
+
+// the part of the correction set the applicant can act on in a release
+function rowInReleaseSet (prompt: RequirementPrompt) {
+  return promptInReleaseSet(prompt, prompt.requirementStatus, { phase: prompt.applicationPhase, workflowStageKey: prompt.applicationWorkflowStage })
+}
+
+export const CONFIRM_ONLY_MESSAGE = 'This answer can only be confirmed here. If it needs to change, contact the reviewer to have your request returned to you.'
+
+function reenteredPromptKeys (before: RequirementPrompt[], after: RequirementPrompt[], savedKey: string) {
+  // decided nothing and the applicant had no reason to keep it current - the same abandoned path as an unreachable one
+  const reachableBefore = new Set(before.filter(p => p.visibility !== PromptVisibility.UNREACHABLE && !p.moot).map(p => p.key))
+  const keys = new Set<string>()
+  for (const p of after) {
+    if (p.key === savedKey || reachableBefore.has(p.key)) continue
+    if (!preSubmitTypes.has(p.requirementType) || p.definition.optOut) continue
+    if (p.visibility === PromptVisibility.UNREACHABLE || p.moot || !p.answered || p.invalidated) continue
+    keys.add(p.key)
+  }
+  return Array.from(keys)
+}
+
+function correctionImpact (savedKey: string, before: RequirementPrompt[], preview: NonNullable<Awaited<ReturnType<typeof previewAppRequestEvaluation>>>): CorrectionImpact | undefined {
+  const titles = new Map(preview.prompts.map(p => [p.key, p.title]))
+  const toPrompts = (keys: Iterable<string>) => Array.from(new Set(keys), promptKey => ({ promptKey, title: titles.get(promptKey) ?? promptKey }))
+  const applications = new Map(preview.applications.map(a => [a.internalId, a]))
+  const requirements = new Map(preview.requirements.map(r => [r.internalId, r]))
+
+  const alreadyInSet = new Set(before.filter(rowInCorrectionSet).map(p => p.key))
+  const newKeys: string[] = []
+  const needsReturnKeys: string[] = []
+  for (const p of preview.prompts) {
+    const requirement = requirements.get(p.requirementInternalId)
+    const application = applications.get(p.applicationInternalId)
+    if (!requirement || !application || p.key === savedKey || alreadyInSet.has(p.key)) continue
+    if (!p.answered && promptInCorrectionSet(p, requirement.status, application)) (correctsInPlace(p.key) ? newKeys : needsReturnKeys).push(p.key)
+  }
+
+  const statusBefore = new Map(before.map(p => [p.requirementInternalId, p.requirementStatus]))
+  const disqualifiedPrograms = new Map<string, { programKey: string, title: string, reason?: string }>()
+  for (const requirement of preview.requirements) {
+    if (!preSubmitTypes.has(requirement.type) || requirement.status !== RequirementStatus.DISQUALIFYING) continue
+    if (statusBefore.get(requirement.internalId) === RequirementStatus.DISQUALIFYING) continue
+    const application = applications.get(requirement.applicationInternalId)
+    if (application && !disqualifiedPrograms.has(application.programKey)) disqualifiedPrograms.set(application.programKey, { programKey: application.programKey, title: application.title, reason: requirement.statusReason })
+  }
+
+  const impact: CorrectionImpact = {
+    newPrompts: toPrompts(newKeys),
+    needsReturnPrompts: toPrompts(needsReturnKeys),
+    confirmPrompts: toPrompts(reenteredPromptKeys(before, preview.prompts, savedKey)),
+    disqualifiedPrograms: Array.from(disqualifiedPrograms.values())
+  }
+  return impact.newPrompts.length || impact.needsReturnPrompts.length || impact.confirmPrompts.length || impact.disqualifiedPrograms.length ? impact : undefined
 }
 
 export class PromptService extends AuthService<Prompt> {
@@ -286,12 +345,13 @@ export class RequirementPromptService extends AuthService<RequirementPrompt> {
     if (!this.mayViewAsReviewer(prompt)) return []
     const appRequest = await this.svc(AppRequestService).findByInternalId(prompt.appRequestInternalId)
     if (!appRequest) return []
-    const caused = (await this.raw.findByAppRequest(appRequest)).filter(p => p.invalidated && p.invalidatedByPromptKey === prompt.key)
+    // only answers the applicant could be asked to correct, not reviewer to reviewer re-answer invalidation
+    const caused = (await this.raw.findByAppRequest(appRequest)).filter(p => p.invalidated && p.invalidatedByPromptKey === prompt.key && isApplicantCorrectable(p.requirementType))
     if (!caused.length) return []
     const applications = await this.svc(ApplicationService).findByAppRequest(appRequest)
     const corrections = new Map<string, CorrectionCaused>()
     for (const row of caused) {
-      if (!corrections.has(row.key)) corrections.set(row.key, { promptKey: row.key, title: row.title, reason: row.invalidatedReason, holdsApplication: false, otherProgramsHeld: [] })
+      if (!corrections.has(row.key)) corrections.set(row.key, { promptKey: row.key, title: row.title, reason: row.invalidatedReason, holdsApplication: false, otherProgramsHeld: [], requiresReturn: !correctsInPlace(row.key) })
       if (!row.awaitingCorrection) continue
       const correction = corrections.get(row.key)!
       if (row.applicationInternalId === prompt.applicationInternalId) correction.holdsApplication = true
@@ -316,12 +376,25 @@ export class RequirementPromptService extends AuthService<RequirementPrompt> {
     return requirementRegistry.get(prompt.requirementKey)?.noDisplayPromptKeySet.has(prompt.key) ?? false
   }
 
+  mayCorrect (prompt: RequirementPrompt): boolean {
+    if (!this.isOwn(prompt) || this.isNoDisplay(prompt)) return false
+    if (prompt.appRequestDbStatus !== AppRequestStatusDB.OPEN) return false
+    if (prompt.appRequestDbPhase !== AppRequestPhase.SUBMITTED || !prompt.correctionsRequested) return false
+    return rowInReleaseSet(prompt)
+  }
+
+  // an answer brought back by a correction that the applicant may confirm under the release but not change */
+  mayOnlyConfirm (prompt: RequirementPrompt) {
+    return this.mayCorrect(prompt) && correctionConfirmOnly(prompt)
+  }
+
   mayUpdate (prompt: RequirementPrompt): boolean {
     if (prompt.appRequestDbStatus !== AppRequestStatusDB.OPEN) return false
     if (prompt.locked) return false
     if (reviewerTypes.has(prompt.requirementType) && prompt.requirementStatus === RequirementStatus.NOT_APPLICABLE && prompt.visibility === PromptVisibility.UNREACHABLE) return false
     if (this.isOwn(prompt)) {
       if (!this.isNoDisplay(prompt) && inApplicantEditPhase(prompt)) return true
+      if (this.mayCorrect(prompt)) return true
       if (!this.hasControl('AppRequest', 'review_own', prompt.appRequestTags)) return false
     }
     const hasUpdate = this.hasControl('PromptAnswer', 'update', { ...prompt.authorizationKeys, ...prompt.appRequestTags })
@@ -367,6 +440,8 @@ export class RequirementPromptService extends AuthService<RequirementPrompt> {
       && statusVisibleToApplicant(prompt.applicationPhase, prompt.appRequestDbPhase)
       && applicantRequirementTypes.has(prompt.requirementType)
     ) return prompt
+    // released corrections: the applicant has to see what was invalidated and why, even though the request is in review
+    if (this.isOwn(prompt) && prompt.correctionsRequested && prompt.appRequestDbPhase === AppRequestPhase.SUBMITTED && preSubmitTypes.has(prompt.requirementType)) return prompt
     const newPrompt = RequirementPrompt.clone(prompt)
     newPrompt.invalidated = false
     newPrompt.invalidatedReason = undefined
@@ -378,6 +453,8 @@ export class RequirementPromptService extends AuthService<RequirementPrompt> {
   async update (prompt: RequirementPrompt, data: any, validateOnly = false, dataVersion?: number, overrideInvalidated?: boolean) {
     data ??= {}
     if (!this.mayUpdate(prompt)) throw new Error('You are not allowed to update this prompt.')
+    // the applicant is answering under a corrections release rather than in their own edit phase
+    const correcting = !inApplicantEditPhase(prompt) && this.mayCorrect(prompt)
     if ((PROMPT_PRESTAGE_NS in data) && !await this.verifyPrestageData(prompt.appRequestInternalId, prompt.key, data[PROMPT_PRESTAGE_NS], dataVersion)) throw new Error('Invalid prompt signed data.')
     if (!promptRegistry.validate(prompt.key, data)) throw new Error('Invalid prompt data.')
     const response = new ValidatedAppRequestResponse()
@@ -389,6 +466,8 @@ export class RequirementPromptService extends AuthService<RequirementPrompt> {
     let appRequestData: AppRequestData | undefined
     let attempted = false
     let preview: Awaited<ReturnType<typeof previewAppRequestEvaluation>>
+    let promptsBefore: RequirementPrompt[] = []
+    let correctionsWereReleased = false
     await appRequestTransaction(prompt.appRequestInternalId, async db => {
       // a deadlock retries this callback, but preProcessData may have already consumed the upload streams,
       // and running it again would save the prompt as if no files were sent
@@ -400,10 +479,16 @@ export class RequirementPromptService extends AuthService<RequirementPrompt> {
       ])
       appRequestData = appRequestDataPair?.data ?? {}
       if (!appRequest) throw new Error('AppRequest not found')
+      correctionsWereReleased = appRequest.correctionsRequestedAt != null
+      if (correcting) promptsBefore = await getRequirementPrompts({ appRequestIds: [String(appRequest.internalId)] }, db)
       for (const message of prompt.definition.preValidate?.(data, allConfigData[prompt.key] ?? {}, appRequestData, allConfigData, db) ?? []) response.addMessage(message.message, message.arg, message.type)
       if (response.hasErrors()) return
       const processedData = prompt.definition.preProcessData ? await prompt.definition.preProcessData(data, this.ctx, appRequest, appRequestData, allConfigData, db, validateOnly, this.svc(PreviousRequestService).selector(appRequest, prompt.key)) : data
       for (const message of prompt.definition.validate?.(processedData, allConfigData[prompt.key] ?? {}, appRequestData, allConfigData, db) ?? []) response.addMessage(message.message, message.arg, message.type)
+      if (correcting && correctionConfirmOnly(prompt) && !equal(appRequestData[prompt.key], processedData)) {
+        response.addMessage(CONFIRM_ONLY_MESSAGE)
+        return
+      }
       if (dataVersion != null && appRequest.dataVersion !== dataVersion) {
         response.addMessage('Someone else is working on the same request and made changes since you loaded. Copy any unsaved work into another document and reload the page to see what has changed.')
         return
@@ -423,19 +508,37 @@ export class RequirementPromptService extends AuthService<RequirementPrompt> {
         updated = true
         previousAppRequestStatus = appRequest.status
         savedData = appRequestData[prompt.key]
+        // under a release, confirming an answer unchanged is not a change so don't revalidate
+        const unchangedConfirm = correcting && equal(savedData, processedData)
         appRequestData[prompt.key] = processedData
-        const promptsToInvalidate = promptRegistry.getInvalidatedPrompts(prompt.key, appRequestData, allConfigData)
+        const promptsToInvalidate = unchangedConfirm ? [] : promptRegistry.getInvalidatedPrompts(prompt.key, appRequestData, allConfigData)
         await setRequirementPromptsInvalid(appRequest.internalId, promptsToInvalidate, prompt.key, db)
-        const promptsToRevalidate = promptRegistry.getRevalidatedPrompts(prompt.key, appRequestData, allConfigData)
+        const promptsToRevalidate = unchangedConfirm ? [] : promptRegistry.getRevalidatedPrompts(prompt.key, appRequestData, allConfigData)
         if (prompt.invalidated && overrideInvalidated) promptsToRevalidate.push(prompt.key) // used as a positive confirmation that this previously invalidated prompt requires no changes to be valid again
         await setRequirementPromptsValid(appRequest.internalId, promptsToRevalidate.concat([prompt.key]), db)
         previousAppPhases = (await updateAppRequestData(appRequest.internalId, appRequestData, dataVersion, db))!
+        if (correcting) {
+          // an answer from a path the applicant had left (unreachable, or moot behind a disqualification) is back in play so have them confirm it rather than let it stand unseen
+          const promptsAfter = await getRequirementPrompts({ appRequestIds: [String(appRequest.internalId)] }, db)
+          const reentered = reenteredPromptKeys(promptsBefore, promptsAfter, prompt.key)
+          if (reentered.length) {
+            await setRequirementPromptsInvalid(appRequest.internalId, reentered.map(promptKey => ({ promptKey, reason: CORRECTION_CONFIRM_REASON })), prompt.key, db)
+            // the evaluation above ran before these were flagged, so it may have found the release empty and closed it,
+            // and evaluation never reopens one. Put it back as it was; the evaluation below keeps it while they are outstanding.
+            if (appRequest.correctionsRequestedAt) await reopenCorrectionsRelease(appRequest.internalId, appRequest.correctionsRequestedAt.toJSDate(), db)
+            await evaluateAppRequest(appRequest.internalId, db)
+          }
+        }
         const programDef = programRegistry.get(prompt.programKey)
         recordAppRequestActivity(appRequest.internalId, this.user!.internalId, 'Updated', { data, description: programDef ? `${resolveProgramLabels(programDef, allConfigData[prompt.programKey]).navTitle}: ${prompt.title}` : prompt.title, impersonatedBy: this.impersonationUser?.internalId }, db)
       }
     })
     this.loaders.clear()
     const updatedAppRequest = (await this.svc(AppRequestService).findByInternalId(prompt.appRequestInternalId))!
+    // evaluation closes a release once the applicant has nothing left in it
+    if (updated && correcting && correctionsWereReleased && !updatedAppRequest.correctionsRequestedAt) {
+      await recordAppRequestActivity(updatedAppRequest.internalId, this.user!.internalId, 'Completed', { description: 'Corrections requested from applicant', impersonatedBy: this.impersonationUser?.internalId })
+    }
 
     // run hooks
     try {
@@ -467,6 +570,7 @@ export class RequirementPromptService extends AuthService<RequirementPrompt> {
         if (preview) {
           for (const requirement of preview.requirements) requirement.appRequestTags = prompt.appRequestTags
           response.statusReasons = promptStatusReasons(prompt.key, preview.applications, requirementSvc.authorize(preview.requirements), preview.prompts)
+          if (correcting) response.correctionImpact = correctionImpact(prompt.key, promptsBefore, preview)
         }
       } else {
         const [applications, requirements, prompts] = await Promise.all([
