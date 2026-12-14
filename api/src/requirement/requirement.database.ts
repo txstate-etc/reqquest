@@ -8,6 +8,7 @@ export interface ApplicationRequirementRow {
   type: RequirementType
   applicationId: number
   applicationPhase: ApplicationPhase
+  applicationAwaitingCorrection?: number | boolean
   appRequestId: number
   appRequestPhase: AppRequestPhase
   periodId: number
@@ -44,7 +45,7 @@ async function processFilters (filter: ApplicationRequirementFilter) {
 async function getApplicationRequirementRows (filter: ApplicationRequirementFilter, tdb: Queryable) {
   const { where, binds } = await processFilters(filter)
   return await tdb.getall<ApplicationRequirementRow>(`
-    SELECT r.*, a.periodId, app.programKey, a.userId, app.computedPhase as applicationPhase, a.phase as appRequestPhase
+    SELECT r.*, a.periodId, app.programKey, a.userId, app.computedPhase as applicationPhase, app.computedAwaitingCorrection as applicationAwaitingCorrection, a.phase as appRequestPhase
     FROM application_requirements r
     INNER JOIN applications app ON app.id=r.applicationId
     INNER JOIN app_requests a ON a.id=r.appRequestId
@@ -64,6 +65,7 @@ async function getEvaluationRequirementRows (appRequestId: number, applications:
     row.programKey = application.programKey
     row.userId = application.userInternalId
     row.applicationPhase = application.phase
+    row.applicationAwaitingCorrection = application.awaitingCorrection
     row.appRequestPhase = application.appRequestPhase
     keyed.push({ row, applicationOrder: application.evaluationOrder })
   }

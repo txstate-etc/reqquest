@@ -8,6 +8,11 @@ export class ApplicationResolver {
     return ctx.svc(ApplicationService).maySeeFullStatus(application) ? application.status : ApplicationStatus.PENDING
   }
 
+  @FieldResolver(returns => String, { nullable: true, description: 'When one of the application\'s requirements is failing or throwing a warning, its reason will be copied here for convenience. If there is a warning and then later a failure, the failure reason will win. Null when the current user is not authorized to see the full status of a submitted application.' })
+  statusReason (@Ctx() ctx: RQContext, @Root() application: Application) {
+    return ctx.svc(ApplicationService).maySeeStatusReason(application) ? application.statusReason : null
+  }
+
   @FieldResolver(returns => [ApplicationRequirement])
   async requirements (@Ctx() ctx: RQContext, @Root() application: Application) {
     return await ctx.svc(ApplicationRequirementService).findByApplication(application)

@@ -40,8 +40,14 @@ export const statusVisibleToApplicantPhases = new Set<ApplicationPhase>([
  * later request phase means the review has been completed and the results were released then. (It is
  * no longer computed during non-blocking workflow, which uses READY_TO_COMPLETE, but applications
  * stored before that change may still carry it until they are next evaluated.)
+ *
+ * An application held for a correction during review is withheld too. Its status is computed from the
+ * answers on file, so a reviewer's rejection makes it INELIGIBLE, while the outstanding correction keeps
+ * it in REVIEW_IN_PROGRESS, a phase that is otherwise visible. That result is provisional - the applicant
+ * is about to be asked to fix the answer behind it - and its reason is written for the reviewer.
  */
-export function statusVisibleToApplicant (applicationPhase: ApplicationPhase, appRequestPhase: AppRequestPhase) {
+export function statusVisibleToApplicant (applicationPhase: ApplicationPhase, appRequestPhase: AppRequestPhase, awaitingCorrection = false) {
+  if (awaitingCorrection && appRequestPhase === AppRequestPhase.SUBMITTED) return false
   if (applicationPhase === ApplicationPhase.READY_FOR_WORKFLOW) {
     return appRequestPhase !== AppRequestPhase.STARTED && appRequestPhase !== AppRequestPhase.SUBMITTED
   }
@@ -124,7 +130,13 @@ export class ApplicationService extends AuthService<Application> {
   maySeeFullStatus (application: Application) {
     if (this.mayViewAsReviewer(application)) return true
     if (application.appRequestPhase === AppRequestPhase.STARTED) return false // While the appRequest is still being filled out, prior to submission, an applicant must never see a decided eligibility status
-    return statusVisibleToApplicant(application.phase, application.appRequestPhase)
+    return statusVisibleToApplicant(application.phase, application.appRequestPhase, application.awaitingCorrection)
+  }
+
+  maySeeStatusReason (application: Application) {
+    if (this.mayViewAsReviewer(application)) return true
+    if (application.appRequestPhase === AppRequestPhase.STARTED) return true
+    return statusVisibleToApplicant(application.phase, application.appRequestPhase, application.awaitingCorrection)
   }
 
   mayAdvanceWorkflow (application: Application) {
