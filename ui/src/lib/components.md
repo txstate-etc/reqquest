@@ -10,11 +10,11 @@ Versions this describes (the versions a downstream project resolves through `@re
 
 | package | version |
 |---|---|
-| `@reqquest/ui` | 1.14.1 |
-| `@txstate-mws/carbon-svelte` | 1.12.1 |
-| `@txstate-mws/svelte-forms` | 2.1.9 |
-| `carbon-components-svelte` | 0.111.1 |
-| `carbon-icons-svelte` | 13.15.0 |
+| `@reqquest/ui` | 1.26.0 |
+| `@txstate-mws/carbon-svelte` | 1.15.0 |
+| `@txstate-mws/svelte-forms` | 2.1.10 |
+| `carbon-components-svelte` | 0.112.2 |
+| `carbon-icons-svelte` | 13.16.0 |
 | `svelte` | 5.x, **no runes** |
 
 ## Contents
@@ -473,6 +473,38 @@ only, and is always rendered in a full-screen modal.
 <FieldSelect path="term" labelText="Term" items={terms} />
 ```
 
+### 6. Reviewer prompt that emails the applicant
+
+The tempting version is "email the applicant when the note changes", and on the reviewer screen it
+emails every half-typed draft, because inline reviewer forms autosave a few hundred milliseconds
+after each pause in typing. Let the reviewer decide when with `PromptActionButton`:
+
+```svelte
+<script lang="ts">
+  import { FieldTextArea } from '@txstate-mws/carbon-svelte'
+  import { PromptActionButton } from '@reqquest/ui'
+  export let data
+</script>
+
+<FieldTextArea path="note" labelText="Message to the applicant" />
+<PromptActionButton
+  path="sendNote"
+  label="Send note to applicant"
+  againLabel="Resend note"
+  doneText="Sent to applicant"
+  snapshot={data.note?.trim()}
+  disabled={!data.note?.trim()}
+  confirmText="The applicant will receive this note by email."
+/>
+```
+
+Clicking saves immediately and records the click at `sendNote`. The API definition adds
+`sendNote: promptActionSchema` to its schema and does the sending in `afterUpdate`, using
+`promptActionFired(data.sendNote, oldData?.sendNote)` to tell the click apart from ordinary saves -
+both are exported from `@reqquest/api`, and the doc comment on `afterUpdate` has the full example.
+Passing the note as `snapshot` makes the button point out when the note has been edited since it was
+sent.
+
 ## Field idioms
 
 Three patterns that are not obvious from the prop tables and cause real bugs when missed.
@@ -567,6 +599,23 @@ Import: `import { InfoCard } from '@reqquest/ui'`
 - **`tagsInBody`** (default: `false`) - Determines whether the tags should be displayed in the body of the card.
 - **`role`** `string | undefined` (default: `undefined`) - The ARIA role for the card. Defaults to 'listitem' when nested inside a CardGrid, 'region' otherwise.
 
+### PromptActionButton
+
+> A button inside a prompt's form component for when the user should decide the moment something happens on the server - "Send this note to the applicant" being the typical case. Saving the prompt cannot be that moment on the reviewer screen, because inline reviewer forms autosave a few hundred milliseconds after every pause in typing, and a "send when the note changes" rule would email every half-typed draft. Clicking writes a fresh `{ clickId, at, snapshot }` record into the prompt data at `path` and saves immediately, so what gets acted on is exactly what the user is looking at. On the API side, the prompt's `afterUpdate` calls `promptActionFired(data[path], oldData?.[path])` to tell a click apart from an ordinary save, and the prompt's schema needs `promptActionSchema` at `path`. In a form that does not autosave (the full-screen modal, an applicant page) the click is held until the user saves the form, and the button says so. Afterward the button shows when it was last clicked. Pass the text being acted on as `snapshot` and it will also point out when that text has been edited since.
+
+Import: `import { PromptActionButton } from '@reqquest/ui'`
+
+#### Props
+
+- **`path`** `string` **(required)** - Path in the prompt data where the click is recorded. Add `promptActionSchema` from `@reqquest/api` to your prompt's schema at the same path.
+- **`label`** `string` **(required)** - Button text, e.g. 'Send note to applicant'.
+- **`againLabel`** `string | undefined` (default: `undefined`) - Button text once it has been clicked before, e.g. 'Resend note'. Defaults to `label`.
+- **`doneText`** (default: `'Done'`) - Status shown after a click, followed by the date, e.g. 'Sent to applicant' becomes "Sent to applicant Nov 19, 2026, 2:14 PM".
+- **`snapshot`** `any` (default: `undefined`) - Whatever the action acts on, remembered with the click so the button can tell the user when it has changed since, e.g. the note text. Leave undefined to skip that check.
+- **`changedText`** (default: `'Edited since then.'`) - Shown next to the status when `snapshot` no longer matches what was there at the last click.
+- **`confirmText`** `string | undefined` (default: `undefined`) - When set, clicking asks for confirmation with this text first. Recommended for anything that reaches outside the system, like an email - a stray click cannot be taken back.
+- **`disabled`** (default: `false`) - Disables the button, e.g. while the note it would send is empty.
+
 ### PromptDisplayGrid
 
 > Lays out a prompt's display data as challenge/response rows that align with the surrounding prompt list, for prompts that collect several question/answer pairs in a single form but should read as individual rows on the review screens. Rows take on the same padding and border treatment as the prompt rows around them, so each challenge/response is indistinguishable from a standalone prompt. The one exception is the reviewer screen's reviewer questions: there the rows of one prompt are separated by the lighter line and a darker line marks the end of the prompt. Place this as the root element of a `displayComponent` and register the prompt with `displayMode: 'large'`. The full-width answer area becomes a subgrid of the prompt list, so rows share the exact column tracks of the real prompt rows around them and wrap at the same breakpoints. Fill it with `PromptDisplayRow` children; pass `full` on a row to span the entire width. It may also be the root element of a `formComponent` registered with `formMode: 'large'`: the reviewer screen's inline edit form is bridged into the same subgrid, so rows of field inputs align with the prompt rows too. Rendered anywhere without a prompt list around it (the edit modal, applicant pages), the grid falls back to laying out its own two columns.
@@ -612,10 +661,10 @@ Types: `import type { ActionItem } from '@txstate-mws/carbon-svelte'`
 #### Props
 
 - **`actions`** `ActionItem[]` **(required)** - Array of Action Item's included in the set.
+- **`renderWhenEmpty`** `boolean` (default: `false`) - Render the menu wrapper even while there are no actions
 - **`noPrimaryAction`** `boolean` (default: `false`) - Prevent first action from having primary button styling
 - **`forceOverflow`** `boolean` (default: `false`) - Force all actions into overflow menu
 - **`maxButtons`** `number` (default: `2`) - Maximum number of buttons to show before using overflow menu
-- **`light`** `boolean` (default: `false`) - Use light theme variant
 - **`includeLabels`** `boolean` (default: `false`) - Show text labels alongside icons
 - **`small`** `boolean` (default: `false`) - Use small button size variant
 - **`large`** `boolean` (default: `false`) - Use large button size variant
@@ -705,9 +754,9 @@ Import: `import { Card } from '@txstate-mws/carbon-svelte'`
 
   ```ts
   actions={[
-    { label: 'Edit', icon: Edit, onClick: () => editItem(id) },
-    { label: 'Download', icon: Download, href: '/export' },
-    { label: 'Delete', icon: TrashCan, onClick: () => remove(id), showLoading: true }
+   { label: 'Edit', icon: Edit, onClick: () => editItem(id) },
+   { label: 'Download', icon: Download, href: '/export' },
+   { label: 'Delete', icon: TrashCan, onClick: () => remove(id), showLoading: true }
   ]}
   ```
 - **`noPrimaryAction`** `boolean` (default: `false`) - Removes visual emphasis from primary action.
@@ -716,9 +765,9 @@ Import: `import { Card } from '@txstate-mws/carbon-svelte'`
 
   ```ts
   tags={[
-    { label: 'In Progress', type: 'blue' },
-    { label: 'High Priority', type: 'red', emphasize: true },
-    { label: 'View team', type: 'gray', onClick: () => showTeam() }
+   { label: 'In Progress', type: 'blue' },
+   { label: 'High Priority', type: 'red', emphasize: true },
+   { label: 'View team', type: 'gray', onClick: () => showTeam() }
   ]}
   ```
 - **`tagsInBody`** `boolean` (default: `false`) - Determines whether the tags should be displayed in the body of the card.
@@ -726,14 +775,14 @@ Import: `import { Card } from '@txstate-mws/carbon-svelte'`
 
   ```ts
   navigations={[
-    { label: 'View Details', href: '/items/42' },
-    { label: 'Git Repository', href: 'https://github.com/...', icon: LogoGithub },
-    { label: 'API Docs', href: '/docs', disabled: true }
+   { label: 'View Details', href: '/items/42' },
+   { label: 'Git Repository', href: 'https://github.com/...', icon: LogoGithub, external: true },
+   { label: 'API Docs', href: '/docs', disabled: true }
   ]}
   ```
 - **`noPrimaryNavigation`** `boolean` (default: `false`) - Determines whether the primary navigation should not have visual emphasis.
 - **`role`** `string | undefined` (default: `undefined`) - The ARIA role for the card. Defaults to "listitem" when within a CardGrid.
-- **`image`** `CardImage | undefined` (default: `undefined`) - Optional image for the card. Three sizing modes:  - **Locked** (`lockedAspect`): fixed aspect ratio, image crops to fit. Best for grids that    need uniform image proportions.  - **Unlocked with height**: fixed pixel height, flexible cropping. Best for grids that need    uniform card heights regardless of source image proportions.  - **Unlocked**: image fills available space. Best for hero-style single cards.
+- **`image`** `CardImage | undefined` (default: `undefined`) - Optional image for the card. Three sizing modes:  - **Locked** (`lockedAspect`): fixed aspect ratio, image crops to fit. Best for grids that    need uniform image proportions.  - **Unlocked with height**: fixed pixel height, flexible cropping. Best for grids that need    uniform card heights regardless of source image proportions.  - **Unlocked**: image fills available space. Best for hero-style single cards.  `anchor` picks what stays in view under cropping, either a named position or an `{ x, y }` focal point in percentages. `srcset`, `sizes` and `loading` pass through to the img element; images load lazily unless `loading: 'eager'` is set.
 
   ```ts
   // Locked square thumbnail
@@ -742,8 +791,11 @@ Import: `import { Card } from '@txstate-mws/carbon-svelte'`
   // Fixed-height banner anchored to the top of the photo
   image={{ src: '/banner.jpg', alt: '', height: '180px', anchor: 'object-top' }}
   
-  // Custom aspect ratio at the bottom of the card
-  image={{ src: '/wide.jpg', alt: 'Sunset', lockedAspect: '21/9', position: 'bottom' }}
+  // Custom aspect ratio at the bottom of the card, cropped around a focal point
+  image={{ src: '/wide.jpg', alt: 'Sunset', lockedAspect: '21/9', position: 'bottom', anchor: { x: 30, y: 20 } }}
+  
+  // Responsive sources, loaded eagerly because the card is above the fold
+  image={{ src: '/hero.jpg', alt: '', srcset: '/hero-400.jpg 400w, /hero-800.jpg 800w', sizes: '(min-width: 40rem) 20rem, 100vw', loading: 'eager' }}
   ```
 - **`headerLevel`** `number` (default: `3`) - HTML heading level (h1-h6) for the card title.
 
@@ -801,11 +853,11 @@ This component forwards additional props to div via `$$restProps`.
 </script>
 
 <CardGrid>
-  <Card title="Hello" subhead="Sub Hello" actions={ [{ label: 'Go', icon: Play }] } tags={ [{ label: 'I\'m a Tag' }] } navigations={ [{ label: 'Beam up' }, { label: 'Beam down' }] }>Content for the main area of the card at the bottom goes here.</Card>
-  <Card title="Hello" subhead="Sub Hello" actions={ [{ label: 'Go', icon: Play }] } tags={ [{ label: 'I\'m a Tag' }] } navigations={ [{ label: 'Beam up' }, { label: 'Beam down' }] }>Content for the main area of the card at the bottom goes here.</Card>
-  <Card title="Hello" subhead="Sub Hello" actions={ [{ label: 'Go', icon: Play }] } tags={ [{ label: 'I\'m a Tag' }] } navigations={ [{ label: 'Beam up' }, { label: 'Beam down' }] }>Content for the main area of the card at the bottom goes here.</Card>
-  <Card title="Hello" subhead="Sub Hello" actions={ [{ label: 'Go', icon: Play }] } tags={ [{ label: 'I\'m a Tag' }] } navigations={ [{ label: 'Beam up' }, { label: 'Beam down' }] }>Content for the main area of the card at the bottom goes here.</Card>
-  <Card title="Hello" subhead="Sub Hello" actions={ [{ label: 'Go', icon: Play }] } tags={ [{ label: 'I\'m a Tag' }] } navigations={ [{ label: 'Beam up' }, { label: 'Beam down' }] }>Content for the main area of the card at the bottom goes here.</Card>
+  <Card title="Hello" subhead="Sub Hello" actions={ [{ label: 'Go', icon: Play }] } tags={ [{ label: 'I\'m a Tag' }] } navigations={ [{ label: 'Beam up', href: '#' }, { label: 'Beam down', href: '#' }] }>Content for the main area of the card at the bottom goes here.</Card>
+  <Card title="Hello" subhead="Sub Hello" actions={ [{ label: 'Go', icon: Play }] } tags={ [{ label: 'I\'m a Tag' }] } navigations={ [{ label: 'Beam up', href: '#' }, { label: 'Beam down', href: '#' }] }>Content for the main area of the card at the bottom goes here.</Card>
+  <Card title="Hello" subhead="Sub Hello" actions={ [{ label: 'Go', icon: Play }] } tags={ [{ label: 'I\'m a Tag' }] } navigations={ [{ label: 'Beam up', href: '#' }, { label: 'Beam down', href: '#' }] }>Content for the main area of the card at the bottom goes here.</Card>
+  <Card title="Hello" subhead="Sub Hello" actions={ [{ label: 'Go', icon: Play }] } tags={ [{ label: 'I\'m a Tag' }] } navigations={ [{ label: 'Beam up', href: '#' }, { label: 'Beam down', href: '#' }] }>Content for the main area of the card at the bottom goes here.</Card>
+  <Card title="Hello" subhead="Sub Hello" actions={ [{ label: 'Go', icon: Play }] } tags={ [{ label: 'I\'m a Tag' }] } navigations={ [{ label: 'Beam up', href: '#' }, { label: 'Beam down', href: '#' }] }>Content for the main area of the card at the bottom goes here.</Card>
 </CardGrid>
 ```
 
@@ -822,11 +874,12 @@ Import: `import { ColumnList } from '@txstate-mws/carbon-svelte'`
 - **`title`** `string` **(required)** - A descriptive title for the list. Will be used as the aria-label for the list and to provide context in various places.
 - **`responsiveColumns`** `((width: number) => string[]) | undefined` (default: `undefined`) - Function to manually handle responsive column visibility based on table width. Given a width for the table, returns the list of column ids that should be displayed by default. The final column listed will be eligible to be replaced by another user-selected column.
 - **`autoHideColumns`** `boolean | number | undefined` (default: `undefined`) - Automatically hide columns when they don't fit. `responsiveColumns` will take precedence if both are provided. - `true` uses default min-width of 200px per column - number specifies custom average min-width in pixels
-- **`expandable`** `boolean | ((row: T) => boolean)` - Controls row expansion behavior when default slot content is provided. Can be a boolean to enable/disable for all rows, or a function to specify per row.
+- **`expandable`** `boolean | ((row: T) => boolean)` (default: `$$slots.default ?? false`) - Controls row expansion behavior when default slot content is provided. Can be a boolean to enable/disable for all rows, or a function to specify per row.
 - **`expanded`** `boolean` (default: `false`) - Determines if default slot content is shown for all rows without requiring expansion.
+- **`showExpandAll`** `boolean` (default: `false`) - Adds an "Expand all" / "Collapse all" button to the list toolbar, opening or closing every expandable row at once. Hidden when there are fewer than two expandable rows, when `expanded` already forces every row open.
 - **`selectedActions`** `undefined | ((rows: T[]) => ActionItem[])` (default: `undefined`) - Function to generate action items for selected rows. When provided, checkboxes will be automatically rendered next to each row.
 - **`noSelectAll`** `boolean` (default: `false`) - Disables the select/deselect all functionality when using selectedActions.
-- **`selectable`** `(row: T) => boolean` - Function to determine if a row should be selectable.
+- **`selectable`** `(row: T) => boolean` (default: `(row: T) => true`) - Function to determine if a row should be selectable.
 - **`actions`** `undefined | ((row: T) => ActionItem[])` (default: `undefined`) - Function to generate action items for each row. Actions will be placed in a column on the far right.
 - **`actionsReverse`** `boolean` (default: `false`) - Set this to true to reverse the order of the action buttons in each row. This will also put the overflow menu on the right side of the row. Order within the overflow menu will not be changed.
 - **`listActions`** `ActionItem[]` (default: `[]`) - Array of action items to display at the top of the table. Best used for actions that affect the table's display rather than list manipulation.
@@ -842,10 +895,12 @@ Import: `import { ColumnList } from '@txstate-mws/carbon-svelte'`
 - **`dateFilterSubtitle`** `string` (default: `'Either no entries exist, or they fall outside the active time period.'`) - Subtitle for date filter active state.
 - **`stickyHeader`** `boolean` (default: `true`) - By default the header row will stick to the top of the screen when scrolling. Set this to false to disable that behavior.
 - **`searchable`** `boolean` (default: `false`) - If true, the list will be searchable. This will add a search input to the header.
-- **`skipUrlState`** `boolean` (default: `false`) - If true, the filters will not update the URL state when changed.
-- **`skipGoto`** `boolean` (default: `false`) - If true, the filter button will not navigate to a new URL when changed.
-- **`urlKey`** `string | undefined` (default: `undefined`) - When set, namespaces all URL filter params under this key so that multiple ColumnLists on the same page can maintain independent URL state.
+- **`skipUrlState`** `boolean` (default: `false`) - If true, search, filter, and sort changes will not update the URL state.
+- **`skipGoto`** `boolean` (default: `false`) - If true, search, filter, and sort changes update the URL without rerunning `load()`.
+- **`urlKey`** `string | undefined` (default: `undefined`) - When set, namespaces the list's URL filter and sort params under this key so that multiple ColumnLists on the same page can maintain independent URL state.
+- **`defaultSort`** `SortParams | undefined` (default: `undefined`) - The default sort order: the order your API returns when the URL has no sort. The list will show this sort on its header while the URL has no `sort` param, and never writes it to the URL.
 - **`filterTitle`** `string` (default: `'List Filters'`) - Title for the filter panel, if applicable.
+- **`filterSubmitText`** `string` (default: `'Apply filters'`) - Text for the submit button in the filter panel, if applicable.
 - **`actionsMaxButtons`** `number` (default: `4`) - Maximum number of visible action buttons on each row - excess will overflow.
 - **`actionsIncludeLabels`** `boolean` (default: `false`) - If true, the labels for action buttons will be shown when space allows.
 - **`listActionsMaxButtons`** `number` (default: `4`) - Maximum number of visible action buttons for list actions (in the top right of the whole columnlist) before overflow.
@@ -859,7 +914,10 @@ Import: `import { ColumnList } from '@txstate-mws/carbon-svelte'`
 | Slot | Slot Props | Description |
 |------|------------|-------------|
 | default | `{ row: T }` | - |
+| dateFilterActions | - | Action for the date filter active empty state notification, such as a `NotificationActionButton` with an `href`. |
+| emptyActions | - | Action for the true empty state notification, such as a `NotificationActionButton` with an `href` linking to an FAQ. |
 | filters | `{ data: T }` | - |
+| noItemsActions | - | Action for the search/filter active empty state notification, such as a `NotificationActionButton` with an `href`. |
 | smallFilters | `{ data: T, quickslot: true }` | - |
 
 #### Events
@@ -867,7 +925,8 @@ Import: `import { ColumnList } from '@txstate-mws/carbon-svelte'`
 | Event | Type | Detail | Description |
 |-------|------|--------|-------------|
 | on:filter | dispatched | - | - |
-| on:search | dispatched | - | - |
+| on:search | dispatched | `{ search: string \| undefined; }` | - |
+| on:sort | dispatched | `{ sort: SortParams \| undefined }` | Fired when the user changes the sort, with `{ sort }`: the key and direction of the sort the list now shows. A return to the default sort order sends `defaultSort`, so `sort` is undefined only when a click removes the sort on a list with no `defaultSort`. |
 
 #### Keyboard
 
@@ -875,6 +934,7 @@ Import: `import { ColumnList } from '@txstate-mws/carbon-svelte'`
 |-----|--------|
 | `Space` | Toggle row selection |
 | `Enter` | Activate row action or expansion |
+| `Enter / Space` | On a sortable column header: change the sort |
 
 #### Example
 
@@ -896,7 +956,7 @@ Import: `import { ColumnList } from '@txstate-mws/carbon-svelte'`
       id: 'email',
       label: 'Email',
       get: 'email',
-      href: (row) => `mailto:${row.email}`,
+      href: row => `mailto:${row.email}`,
       class: () => 'email-class'
     },
     { id: 'role', label: 'Role', get: 'role', fixed: '120px' }
@@ -938,6 +998,71 @@ Import: `import { ErrorPage } from '@txstate-mws/carbon-svelte'`
 
 - **`error`** `{ status: number, message: string } | undefined` (default: `undefined`)
 
+### ExpandCollapseAll
+
+> A single ghost button that opens or closes every member of a set of collapsibles at once. Its label is derived from the set, reading "Collapse all" only while everything is expanded.
+
+Import: `import { ExpandCollapseAll } from '@txstate-mws/carbon-svelte'`
+
+#### Props
+
+- **`members`** `boolean[]` **(required)** - The expanded state of every member of the collapsible set, one boolean each. The label reads "Collapse all" only while every member is expanded, and an empty array renders nothing. Inside a `PanelGroup` this is the group's `let:members`; `ColumnList` builds it from its expandable rows; any other set (e.g. carbon `Accordion`, your own markup) builds it itself.
+- **`size`** `'small' | 'medium' | 'large'` (default: `'medium'`) - Button size.
+- **`describedById`** `string | undefined` (default: `undefined`) - Id of an element naming the set this button acts on, applied to the Button as `aria-describedby`.
+- **`includeLabels`** `boolean` (default: `true`) - Show the text label beside the icon. Set false for a row too narrow for the label: it stays the button's accessible name and appears as a tooltip on hover and focus.
+
+#### Events
+
+| Event | Type | Detail | Description |
+|-------|------|--------|-------------|
+| on:collapse | dispatched | - | Fired when the button is activated while every member is expanded |
+| on:expand | dispatched | - | Fired when the button is activated while any member is collapsed |
+
+#### Keyboard
+
+| Key | Action |
+|-----|--------|
+| `Tab` | Move to the button |
+| `Enter / Space` | Expand all or collapse all, whichever the label says. Focus stays on the button. |
+
+#### Example
+
+```svelte
+<script lang="ts">
+  import { ExpandCollapseAll } from '@txstate-mws/carbon-svelte'
+  import { PageActions } from '@txstate-mws/carbon-svelte'
+  import { Panel } from '@txstate-mws/carbon-svelte'
+  import { PanelGroup } from '@txstate-mws/carbon-svelte'
+  import type { ActionItem } from '@txstate-mws/carbon-svelte'
+  import { Add } from 'carbon-icons-svelte'
+
+  const sections = [
+    { id: 'contact', title: 'Contact information', body: 'Mailing address, phone, and preferred email.' },
+    { id: 'benefits', title: 'Benefits', body: 'Chapter, tier, and certifying official.' },
+    { id: 'documents', title: 'Documents', body: 'Transcripts and the certificate of eligibility.' },
+    { id: 'enrollment', title: 'Enrollment', body: 'Hours certified for the term, and the certification date.' },
+    { id: 'payments', title: 'Payments', body: 'Housing allowance and book stipend, by month.' },
+    { id: 'contacts', title: 'Emergency contacts', body: 'Who to reach, in what order.' }
+  ]
+
+  const actions: ActionItem[] = [{ label: 'Add section', icon: Add, onClick: () => {} }]
+</script>
+
+<PanelGroup let:members let:expandAll let:collapseAll>
+  <PageActions {actions} class="[ mb-2 ]">
+    <svelte:fragment slot="utility">
+      <ExpandCollapseAll {members} on:expand={expandAll} on:collapse={collapseAll} />
+    </svelte:fragment>
+  </PageActions>
+
+  {#each sections as section (section.id)}
+    <Panel expandable panelKey={section.id} title={section.title}>
+      <p>{section.body}</p>
+    </Panel>
+  {/each}
+</PanelGroup>
+```
+
 ### FilterUI
 
 > FilterUI is a flexible component that provides a powerful filtering interface for an application. It supports quick filters, main/dialog filters via the PanelFormDialog interface, tabs, and search functionality. The component can automatically handle URL state management and provides both immediate and deferred filter application modes. FieldHidden should be avoided within FilterUI as it will effect the filter count.
@@ -954,8 +1079,11 @@ Import: `import { FilterUI } from '@txstate-mws/carbon-svelte'`
 - **`skipUrlState`** `boolean` (default: `false`) - Default behavior is to save the state of the applied filters in the address bar so that the page can be bookmarked. Set this true if you don't want this behavior, e.g. you have two FilterUI instances on the screen at once.
 - **`skipGoto`** `boolean` (default: `false`) - Default behavior is to goto() the new URL when the filters are applied. This will re-run the load() function in your +page.ts, so that your table gets new data. In rare cases, your load function may be particularly heavy, like on a dashboard screen with many widgets. In those cases, you may set this true and you will only get the url in the address bar, but the load function will not re-run. You will have to listen for the 'apply' event and manually make API calls to freshen your data.  This prop has no effect if skipUrlState is true, because that skips both the goto() effect and the address bar update.
 - **`tabs`** `TabRadioItem[]` (default: `[]`) - Array of tab objects with `{ label: string, value: string }` shape.
+- **`hasQuickFilters`** `boolean | undefined` (default: `undefined`) - Set this prop when it's possible your quickfilters content is all hidden. Even if the slot renders completely empty, svelte has no way of knowing that, so the "Add Filters" button is going to show up. hasQuickFilters={false} will prevent that.
 - **`tabsAriaLabel`** `string | undefined` (default: `undefined`) - Accessible name for the tab radiogroup. Describes what the tabs select among (e.g. "View mode", "Filter by status"). Required for screen reader users when `tabs` is non-empty. Prefer `tabsAriaLabelledBy` if a visible heading already labels the tabs.
 - **`tabsAriaLabelledBy`** `string | undefined` (default: `undefined`) - ID of an element that labels the tab radiogroup. Takes precedence over `tabsAriaLabel` when both are set.
+- **`tabsIconOnly`** `boolean` (default: `false`) - Show each tab as its icon alone, with its label as the accessible name and a tooltip. An icon-only tab shows only its `icon`, and drops any other accessory. Passed to TabRadio's `iconOnly`; see TabRadio for how a tab without an icon is shown.
+- **`tabsIconSize`** `TabIconSize | undefined` (default: `undefined`) - Size of icon-only tabs: `'sm'` is a 32px square, `'md'` a 40px square, and `'lg'` a 48px square with a 20px icon in place of 16px. Passed to TabRadio's `iconSize`, and has no effect unless `tabsIconOnly` is set. Defaults to md.
 
 #### Slots
 
@@ -969,7 +1097,17 @@ Import: `import { FilterUI } from '@txstate-mws/carbon-svelte'`
 | Event | Type | Detail | Description |
 |-------|------|--------|-------------|
 | on:apply | dispatched | - | Triggered when filters are applied, either through the Apply button or immediately if noApply is true. |
-| on:mount | dispatched | - | Triggered when the component first mounts, providing initial filter state. |
+| on:mount | dispatched | `{ tab: any, search?: string, [key: string]: any }` | Triggered when the component first mounts, providing initial filter state. |
+
+#### Keyboard
+
+| Key | Action |
+|-----|--------|
+| `← / ↑` | Move to and select the previous enabled tab, wrapping from the first to the last |
+| `→ / ↓` | Move to and select the next enabled tab, wrapping from the last to the first |
+| `Home` | Move to and select the first enabled tab |
+| `End` | Move to and select the last enabled tab |
+| `Space / Enter` | Select the focused tab |
 
 #### Example
 
@@ -985,8 +1123,8 @@ Import: `import { FilterUI } from '@txstate-mws/carbon-svelte'`
 <FilterUI
   search
   skipUrlState={true}
-  on:apply={(e) => { filterDataBasic = e.detail }}
-  on:mount={(e) => { filterDataBasic = e.detail }}>
+  on:apply={e => { filterDataBasic = e.detail }}
+  on:mount={e => { filterDataBasic = e.detail }}>
 <FieldMultiselect
   path="status"
   label="Status"
@@ -999,6 +1137,73 @@ Import: `import { FilterUI } from '@txstate-mws/carbon-svelte'`
 
 <p>Event Data</p>
 <pre>{JSON.stringify(filterDataBasic, null, 2)}</pre>
+```
+
+### Image
+
+> A single presentational image that keeps its natural ratio, locks to an aspect ratio, or crops to a fixed height, cover-cropping around a focal point.
+
+Import: `import { Image } from '@txstate-mws/carbon-svelte'`
+
+#### Props
+
+- **`src`** `string | undefined` (default: `undefined`) - Image source URL. Optional so async data can be passed directly: with `src` undefined the component renders nothing.
+- **`alt`** `string` (default: empty string) - Alt text for accessibility. Defaults to empty string: images are decorative by default. When `alt` describes specific content and the image is cropped (`aspect` or `cropHeight`), choose `anchor` appropriately so cover-cropping doesn't cut away what the alt text describes.
+- **`srcset`** `string | undefined` (default: `undefined`) - Native srcset attribute, passed through to the img element: the same image at several widths ('/photo-400.jpg 400w, /photo-800.jpg 800w'), letting the browser download the smallest file that will still look sharp. Pairs with `sizes`.
+- **`sizes`** `string | undefined` (default: `undefined`) - Native `sizes` attribute. Passed through as given, but a lazy image that has a `srcset` and no `sizes` gets `'auto'` by default, so the browser picks a candidate sized to the laid-out box instead of assuming 100vw.
+- **`loading`** `'lazy' | 'eager'` (default: `'lazy'`) - Native loading attribute for the img element. Defaults to 'lazy': the file is not fetched until the image is about to scroll into view.
+- **`width`** `number | undefined` (default: `undefined`) - The image file's intrinsic width in pixels, passed through as the native `width` attribute. Set it together with `height` in intrinsic mode: the browser derives an aspect ratio from the pair and reserves the box before the file arrives, which prevents layout shift. Ignored for layout in the crop modes (`aspect` or `cropHeight`), since CSS already gives the box. These are pixel counts, not CSS lengths.
+- **`height`** `number | undefined` (default: `undefined`) - The image file's intrinsic height in pixels, passed through as the native `height` attribute. See `width`.
+- **`anchor`** `ImageAnchor` (default: `'object-center'`) - Which part of the image stays visible when it is cover-cropped: one of the nine `object-*` position shorthands, or an `{ x, y }` focal point in percentages. Live in both crop modes (`aspect` or `cropHeight`); inert in intrinsic mode. A focal point keeps its relative position in the crop (CSS `object-position` semantics); it is never pulled to the center.
+- **`aspect`** `ImageAspect | undefined` (default: `undefined`) - Locks the image to an aspect ratio, cropping via cover-fit: 'square' (1:1), 'widescreen' (16:9), 'standard' (4:3), any CSS ratio string like '21/9', or a bare width/height number like 1.7778. Ratio strings use the CSS slash form; a colon form like '4:5' is invalid CSS and the browser silently drops it, leaving the image uncropped. When omitted the image renders at its intrinsic ratio with no cropping, unless `cropHeight` is set.
+- **`cropHeight`** `string | undefined` (default: `undefined`) - Crops the image to an explicit CSS height ('180px', '50vh', '100%') at whatever width the container gives, via cover-fit, which also upscales a file smaller than the box. This is the unlocked mode, for banners and fills where the ratio can't be known ahead of time. Percentage heights resolve against the parent, which must be sized; against an unsized parent they silently behave as auto. Ignored when `aspect` is set.
+- **`className`** `string` (default: empty string) - Extra classes for the img, the hook for placing and sizing the component from outside.
+- **`class`** `string` (default: empty string) - Extra classes for the img, the hook for placing and sizing the component from outside.
+- **`style`** `string | undefined` (default: `undefined`) - Inline styles for the img. The component's own style directives reserve `aspect-ratio`, `height` and `object-position` in every mode, so Svelte drops those properties from this string. The `aspect`, `cropHeight` and `anchor` props are the way to set them.
+
+This component forwards additional props to img via `$$restProps`.
+
+#### Example
+
+```svelte
+<script lang="ts">
+  import { Image } from '@txstate-mws/carbon-svelte'
+</script>
+
+<div class="split">
+  <figure>
+    <Image src="/test-image.png" width={750} height={501} />
+    <figcaption>Intrinsic: no <code>aspect</code>, so the photo keeps its own 3:2 ratio and nothing is cropped.</figcaption>
+  </figure>
+
+  <figure>
+    <Image src="/test-image.png" aspect="square" anchor={{ x: 62, y: 70 }} />
+    <figcaption>Locked to <code>square</code>: the photo is cover-cropped, and the anchor keeps the student in view.</figcaption>
+  </figure>
+
+  <figure class="banner">
+    <Image src="/test-image.png" cropHeight="120px" anchor={{ x: 62, y: 70 }} />
+    <figcaption>Cropped to <code>cropHeight="120px"</code>: a short banner at whatever width the container gives, still anchored on the student.</figcaption>
+  </figure>
+</div>
+
+<style>
+  .split {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    gap: 1rem;
+  }
+  figure {
+    margin: 0;
+  }
+  .banner {
+    grid-column: 1 / -1;
+  }
+  figcaption {
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+  }
+</style>
 ```
 
 ### IntroPanel
@@ -1085,13 +1290,14 @@ Types: `import type { LinkItem } from '@txstate-mws/carbon-svelte'`
 
 ### OptionalLink
 
-> OptionalLink is a utility component that conditionally renders either an anchor tag or its children directly, based on whether an href prop is provided. Useful in data display contexts where some items may be clickable while others are not.
+> OptionalLink is a utility component that wraps its children in an anchor when an href prop is provided, an unstyled button when only an onClick is provided, or renders them directly when neither is. Useful in data display contexts where some items may be clickable while others are not.
 
 Import: `import { OptionalLink } from '@txstate-mws/carbon-svelte'`
 
 #### Props
 
 - **`href`** `string | undefined` (default: `undefined`) - If provided, the content will be wrapped in an anchor tag with this URL. If not provided, the content will be rendered directly without a wrapper.
+- **`onClick`** `(() => void | Promise<void>) | undefined` (default: `undefined`) - If provided without an href, the content will be wrapped in an unstyled button that runs this handler on click. If provided alongside an href, the anchor wins: the handler is placed on the anchor and fires on click, but not necessarily before navigation begins.
 
 #### Events
 
@@ -1112,6 +1318,10 @@ This component forwards additional props to a via `$$restProps`.
   This will be a link
 </OptionalLink>
 
+<OptionalLink onClick={() => { window.alert('clicked') }}>
+  This will be a button, unstyled so you can make it look like anything
+</OptionalLink>
+
 <OptionalLink>
   This will be plain text
 </OptionalLink>
@@ -1128,6 +1338,12 @@ Import: `import { PageActions } from '@txstate-mws/carbon-svelte'`
 - **`actions`** `ActionItem[]` (default: `[]`) - Array of action items to display. Each action item can have
 - **`noPrimaryAction`** `boolean` (default: `false`) - If true, all actions will be styled as secondary buttons instead of having the first action styled as primary.
 - **`maxButtons`** `number` (default: `3`) - Maximum number of visible buttons before collapsing additional actions into an overflow menu.
+
+#### Slots
+
+| Slot | Slot Props | Description |
+|------|------------|-------------|
+| utility | - | space beside the page actions without being one of them: ghost controls, rendered to their left in the same gutter. `ExpandCollapseAll` above a page of Panels is the case this exists for. Slot content is a sibling of the `ActionSet`, not a member, so it keeps its own tab stop, stays out of the roving focus, and is never pushed into the overflow menu. |
 
 #### Example
 
@@ -1180,8 +1396,8 @@ Import: `import { Pagination } from '@txstate-mws/carbon-svelte'`
 
 | Event | Type | Detail | Description |
 |-------|------|--------|-------------|
-| on:mount | dispatched | - | Fired when component mounts. |
-| on:update | dispatched | - | Fired when page or page size changes. |
+| on:mount | dispatched | `{ page: number; pageSize: 25 \| 100 \| 500; }` | Fired when component mounts. |
+| on:update | dispatched | `{ page: number; pageSize: 25 \| 100 \| 500; }` | Fired when page or page size changes. |
 
 This component forwards additional props to the underlying component via `$$restProps`.
 
@@ -1217,13 +1433,14 @@ Import: `import { Panel } from '@txstate-mws/carbon-svelte'`
 - **`maxButtons`** `number` (default: `4`) - Maximum number of visible action buttons before overflow.
 - **`forceOverflow`** `boolean` (default: `false`) - Force all actions into overflow menu.
 - **`hideActionsWhenCollapsed`** `boolean` (default: `false`) - Hide actions when panel is collapsed.
-- **`tabs`** `PanelTabs[]` (default: `[]`) - Configuration for tabbed content.
+- **`tabs`** `PanelTabItem[]` (default: `[]`) - Configuration for tabbed content. Each tab has a value and optional label, and can be disabled and carry one accessory shown after its label.
 - **`tabsContainer`** `boolean` (default: `false`) - Use container-style tabs
-- **`selectedTab`** `number | undefined` - Index of the currently selected tab
+- **`selectedTab`** `number | undefined` (default: `tabs.length > 1 ? 0 : undefined`) - Index of the currently selected tab
 - **`headerLevel`** `number` (default: `2`) - HTML heading level (h1-h6) for the panel title
 - **`indentLevel`** `number` (default: `0`) - Number of indent levels for nested panels
+- **`panelKey`** `string` (default: `randomid()`) - Stable identity for this panel inside a `PanelGroup`; never written to the DOM. Supply one whenever the panel can be destroyed and come back, inside an `{#each}`, behind an `{#if}`, or inside another expandable Panel, so the group hands back the state it left. Only needs to be unique among its siblings; a nested panel inherits its ancestors' keys as a prefix. Defaults to a random key per mount, which joins expand-all but is not remembered.
 - **`expandable`** `boolean` (default: `false`) - Whether the panel can be collapsed/expanded
-- **`expanded`** `boolean` (default: `false`) - Whether an expandable panel is currently expanded
+- **`expanded`** `boolean` (default: `false`) - Whether an expandable panel is currently expanded. Inside a `PanelGroup` the group holds this value under the panel's `panelKey` and writes back through the prop, so `bind:expanded` keeps working in both directions.
 - **`backgroundColor`** `string | undefined` (default: `undefined`) - Background color override for the panel content area
 - **`headerBackgroundColor`** `string | undefined` (default: `undefined`) - Background color override for the panel header
 - **`headerTextColor`** `string | undefined` (default: `undefined`) - Text color override for the panel header. Use to achieve appropriate contrast in combination with headerBackgroundColor.
@@ -1234,13 +1451,14 @@ Import: `import { Panel } from '@txstate-mws/carbon-svelte'`
 | Slot | Slot Props | Description |
 |------|------------|-------------|
 | default | `{ tab: any }` | - |
-| headerLeft | `{ tab: any; expanded: boolean }` | - |
-| headerRight | `{ tab: any; expanded: boolean }` | - |
+| headerLeft | `{ tab: number \| undefined; expanded: any }` | - |
+| headerRight | `{ tab: number \| undefined; expanded: any }` | - |
 
 #### Events
 
 | Event | Type | Detail | Description |
 |-------|------|--------|-------------|
+| on:collapse | dispatched | - | Fired when an expandable panel is collapsed |
 | on:expand | dispatched | - | Fired when an expandable panel is expanded |
 
 #### Example
@@ -1291,6 +1509,51 @@ actions={[
 <Panel expandable expanded title="Panel" headerLevel={6} >
   <p>this panel is set to <code>h6</code></p>
 </Panel>
+```
+
+### PanelGroup
+
+> Wraps a stack of Panels into one collapsible set so a single expand-all control can open or close all of them. Membership is automatic and the group renders no markup of its own.
+
+Import: `import { PanelGroup } from '@txstate-mws/carbon-svelte'`
+
+#### Props
+
+- **`showExpandAll`** `boolean` (default: `false`) - Render an expand-all control above the group's Panels, right aligned. Leave it off and wire your own `ExpandCollapseAll` from the `let:` slot props when the control belongs in a toolbar you already have.
+- **`expandAllSize`** `'small' | 'medium' | 'large'` (default: `'medium'`) - Size of the built-in expand-all control. Only used when `showExpandAll` is set; a control you place yourself takes its own `size` prop.
+- **`describedById`** `string | undefined` (default: `undefined`) - Id of an element naming this group, forwarded to the built-in "Expand all" control as `aria-describedby` so a screen reader user can tell two "Expand all" buttons apart when a screen has more than one set.
+
+#### Slots
+
+| Slot | Slot Props | Description |
+|------|------------|-------------|
+| default | `{ members: boolean[], expandAll: () => void, collapseAll: () => void, expand: (finalKey: string) => void, collapse: (finalKey: string) => void }` | The group's Panels. Use `members` as the `members` prop of an `ExpandCollapseAll` you place yourself and `expandAll` / `collapseAll` as its handlers; `members.length` is the count. `expand` / `collapse` address one Panel by its resolved key, which for a nested Panel is its ancestors' `panelKey`s joined to its own with `/`. |
+
+#### Example
+
+```svelte
+<script lang="ts">
+  import { Panel } from '@txstate-mws/carbon-svelte'
+  import { PanelGroup } from '@txstate-mws/carbon-svelte'
+</script>
+
+<PanelGroup showExpandAll>
+  <Panel expandable title="Degree audit">
+    <p>Requirements met, requirements outstanding, and the projected graduation term.</p>
+  </Panel>
+  <Panel expandable title="Test scores">
+    <p>Placement and credit by examination scores on file.</p>
+  </Panel>
+  <Panel expandable title="Advising notes">
+    <p>Notes from each advising appointment, most recent first.</p>
+  </Panel>
+  <Panel expandable title="Holds">
+    <p>Anything blocking registration, and who to see about it.</p>
+  </Panel>
+  <Panel expandable title="Transfer credit">
+    <p>Work accepted from other institutions and how it applied.</p>
+  </Panel>
+</PanelGroup>
 ```
 
 ### ProgressNav
@@ -1537,6 +1800,61 @@ This component forwards additional props to ul via `$$restProps`.
 </ProgressNav>
 ```
 
+### ProgressOutline
+
+> A sidebar outline of one long page that shows how much of its required work is done, section by section, with links down to each section.
+
+Import: `import { ProgressOutline } from '@txstate-mws/carbon-svelte'`
+Types: `import type { ProgressOutlineSection } from '@txstate-mws/carbon-svelte'`
+
+#### Props
+
+- **`sections`** `ProgressOutlineSection[]` **(required)** - The page's sections, in page order.
+- **`title`** `string` (default: `'Outline'`) - The visible heading, the accessible name of the outline's navigation landmark, and the text of the popout button that replaces the heading at a viewport 744px wide or less.
+- **`headerLevel`** `number` (default: `2`) - HTML heading level (h1-h6) for the outline's heading
+- **`noun`** `string` (default: `'item'`) - Singular word for one unit of work, as in "1 of 1 required item complete".
+- **`nounPlural`** `string` (default: `'items'`) - Plural word for units of work, as in "11 of 13 required items complete".
+- **`completeText`** `string` (default: `'complete'`) - The word for finished work, as in "2 / 5 required complete".
+- **`maxHeight`** `string` (default: `'668px'`) - The tallest the outline grows, as any CSS length. It is also never taller than the viewport below the UIShell sticky header. When the sections don't fit, the section list scrolls.
+- **`showOptional`** `boolean` (default: `false`) - Show optional counts: a summary line under the required one, and an optional line on every section. Optional items never move the progress bar or a section's state.
+- **`guidanceKind`** `'error' | 'info' | 'success'` (default: `'info'`) - Color of the guidance box, using InlineNotification's `kind` values: `error` when the page cannot be finished yet, `info` when it can, `success` when it is finished. The app decides; the outline never works it out from the counts.
+- **`guidanceTitle`** `string | undefined` (default: `undefined`) - Title of the guidance box at the bottom of the outline, saying whether the whole page can be finished. The box renders when this is set or the `guidance` slot is filled.
+- **`hasGuidance`** `boolean | undefined` (default: `undefined`) - Set this when the `guidance` slot's content is all inside an `{#if}`. Svelte counts such a slot as filled even when it renders nothing, so an empty guidance box shows up. hasGuidance={false} hides the box and hasGuidance={true} shows it.
+- **`guidanceHref`** `string | undefined` (default: `undefined`) - Where the guidance box's "Read more" link goes when the guidance body is too long for the box and is cut off: an anchor on the page, such as the section where the page is completed, or a path within the app. Required whenever the outline has guidance.
+
+#### Slots
+
+| Slot | Slot Props | Description |
+|------|------------|-------------|
+| guidance | - | Body of the guidance box, saying what still blocks the page. May contain links. The box is a polite status region, so a change to its content is announced once. A body taller than the box's maximum height is cut off with an ellipsis and a "Read more" link to `guidanceHref`. A slot whose content is all inside an `{#if}` still counts as filled, so set `hasGuidance` to show or hide the box. |
+
+#### Keyboard
+
+| Key | Action |
+|-----|--------|
+| `Tab` | Moves focus through the popout button, the section links, any links in the guidance, and the Read more link |
+| `Enter / Space` | On the popout button, at a viewport 744px wide or less: opens or closes the outline |
+| `Enter` | On a section link: moves to that section of the page, and closes the popout if it is open |
+| `Escape` | With focus on the popout button or inside the open popout: closes it and moves focus to the button |
+
+#### Example
+
+```svelte
+<script lang="ts">
+  import { ProgressOutline } from '$lib'
+</script>
+
+<!-- a sidebar column's width -->
+<div class="max-w-[18rem]">
+  <ProgressOutline sections={[
+    { href: '#applicant', label: 'Applicant details', requiredComplete: 4, requiredTotal: 4 },
+    { href: '#enrollment', label: 'Enrollment', requiredComplete: 2, requiredTotal: 5 },
+    { href: '#documents', label: 'Documents', requiredComplete: 0, requiredTotal: 2 },
+    { href: '#notes', label: 'Notes', requiredComplete: 0, requiredTotal: 0 }
+  ]} />
+</div>
+```
+
 ### TabLinks
 
 > Tab-style navigation that uses links and Svelte routing to switch between mutually exclusive views.
@@ -1545,9 +1863,23 @@ Import: `import { TabLinks } from '@txstate-mws/carbon-svelte'`
 
 #### Props
 
-- **`tabs`** `TabLinkItem[]` (default: `[]`) - Array of TabLinkItem's included in the set.
+- **`tabs`** `TabLinksTab[]` (default: `[]`) - The tabs in the set: link tabs (TabLinkItem), each with an `href`, and dropdown tabs (TabDropdownItem), each with `items`: the links it opens beneath the tab strip. Each can be disabled, as a dropdown tab with an empty `items` list is on its own, and carry one accessory shown after its label.
+- **`iconOnly`** `boolean` (default: `false`) - Show each link as its icon alone. The label stays the link's accessible name, as visually hidden text, and shows in a tooltip on hover and focus. An icon-only link shows only its `icon`, and drops any other accessory; a link without an icon shows its label, and a warning is logged in development. A dropdown tab shows its icon and its chevron.
+- **`iconSize`** `TabIconSize | undefined` (default: `undefined`) - Size of icon-only links: `'sm'` is a 32px square, `'md'` a 40px square, and `'lg'` a 48px square with a 20px icon in place of 16px. Defaults to md. Has no effect unless `iconOnly` is set.
 
 This component forwards additional props to div via `$$restProps`.
+
+#### Keyboard
+
+| Key | Action |
+|-----|--------|
+| `Tab` | Move to the next enabled tab. From an open dropdown tab, move into its links, and from the last link on to the next tab |
+| `Shift + Tab` | Move to the previous enabled tab. From the first link of an open dropdown, move back to its tab |
+| `Space / Enter` | Open or close the dropdown of the focused dropdown tab |
+| `Down Arrow` | From an open dropdown tab, move to its first link. In the dropdown, move to the next link, stopping at the last |
+| `Up Arrow` | In an open dropdown, move to the previous link, and from the first link back to its tab |
+| `Home / End` | In an open dropdown, move to its first or last link |
+| `Escape` | Close the open tooltip of an icon-only link, without moving focus. With no tooltip showing, close the open dropdown and return focus to its tab, wherever focus is |
 
 #### Example
 
@@ -1568,7 +1900,7 @@ This component forwards additional props to div via `$$restProps`.
   ]
 </script>
 
-<TabLinks {tabs} />
+<TabLinks {tabs} aria-label="Test pages" />
 <slot />
 ```
 
@@ -1580,11 +1912,13 @@ Import: `import { TabRadio } from '@txstate-mws/carbon-svelte'`
 
 #### Props
 
-- **`tabs`** `TabRadioItem[]` (default: `[]`) - Array of tab items to be displayed. Each item can have a label, value, icon, and disabled state.
-- **`selectedIndex`** `number` (default: `0`) - Zero-based index of the currently selected tab. Will be automatically constrained to valid values if out of bounds.
-- **`value`** `any` (default: `undefined`) - Current value of the selected tab. Updated when selection changes.
+- **`tabs`** `TabRadioItem[]` (default: `[]`) - Array of tab items to be displayed. Each item has a label and value, and can be disabled and carry one accessory shown after its label.
+- **`selectedIndex`** `number` (default: `0`) - Zero-based index of the currently selected tab. An out-of-range value checks the nearest end tab; `selectedIndex` itself is not changed. If it names a disabled tab, that tab stays checked, as a disabled native radio does, but Tab lands on the first enabled tab instead, or skips the group when every tab is disabled.
+- **`value`** `any` (default: `undefined`) - Value of the selected tab. TabRadio sets it only when the user changes the selection: not on load, and not when `selectedIndex` changes from outside. Use `selectedIndex` to choose or follow the tab.
 - **`ariaLabel`** `string | undefined` (default: `undefined`) - Accessible name for the radiogroup. Describes what the user is selecting among (e.g. "View mode", "Filter by status"). Announced by screen readers when focus enters the group. Prefer `ariaLabelledBy` if a visible heading already labels it.
 - **`ariaLabelledBy`** `string | undefined` (default: `undefined`) - ID of an element that labels the radiogroup. Takes precedence over `ariaLabel` when both are set.
+- **`iconOnly`** `boolean` (default: `false`) - Show each tab as its icon alone. The label stays the tab's accessible name, as visually hidden text, and shows in a tooltip on hover and focus. An icon-only tab shows only its `icon`, and drops any other accessory; a tab without an icon shows its label, and a warning is logged in development.
+- **`iconSize`** `TabIconSize | undefined` (default: `undefined`) - Size of icon-only tabs: `'sm'` is a 32px square, `'md'` a 40px square, and `'lg'` a 48px square with a 20px icon in place of 16px. Defaults to md. Has no effect unless `iconOnly` is set.
 
 #### Events
 
@@ -1596,8 +1930,12 @@ Import: `import { TabRadio } from '@txstate-mws/carbon-svelte'`
 
 | Key | Action |
 |-----|--------|
-| `← / ↑` | Move to previous tab |
-| `→ / ↓` | Move to next tab |
+| `← / ↑` | Move to and check the previous enabled tab, wrapping from the first to the last |
+| `→ / ↓` | Move to and check the next enabled tab, wrapping from the last to the first |
+| `Home` | Move to and check the first enabled tab |
+| `End` | Move to and check the last enabled tab |
+| `Space / Enter` | Check the focused tab |
+| `Escape` | Close the open tooltip of an icon-only tab, without moving focus |
 
 #### Example
 
@@ -1605,7 +1943,7 @@ Import: `import { TabRadio } from '@txstate-mws/carbon-svelte'`
 <script lang="ts">
   import { TabRadio } from '@txstate-mws/carbon-svelte'
 
-  let value = 'tab1'
+  let selectedIndex = 0
 
   const tabs = [
     { label: 'Tab 1', value: 'tab1' },
@@ -1614,10 +1952,10 @@ Import: `import { TabRadio } from '@txstate-mws/carbon-svelte'`
   ]
 </script>
 
-<TabRadio {tabs} bind:value ariaLabel="Example tabs" />
+<TabRadio {tabs} bind:selectedIndex ariaLabel="Example tabs" />
 
 <div class="mt-4">
-  Selected value: {value}
+  Selected value: {tabs[selectedIndex].value}
 </div>
 ```
 
@@ -1645,8 +1983,9 @@ Import: `import { TagSet } from '@txstate-mws/carbon-svelte'`
 ```svelte
 <script lang='ts'>
   import { TagSet } from '@txstate-mws/carbon-svelte'
+  import type { TagItem } from '@txstate-mws/carbon-svelte'
   import { PortInput, View } from 'carbon-icons-svelte'
-  const tags = [
+  const tags: TagItem[] = [
     { label: 'green', onClick: () => { alert('hi!') }, type: 'green' },
     { label: 'green no click', type: 'green' },
     { label: 'cyan', onClick: () => { alert('hi!') }, type: 'cyan' },
@@ -1746,14 +2085,17 @@ Import: `import { UIShell } from '@txstate-mws/carbon-svelte'`
 #### Props
 
 - **`appName`** `string` **(required)** - The name of your application that appears in the header.
-- **`navRoot`** `LayoutStructureNodeRoot<LayoutStructureNodeRoot<LayoutStructureNode>> | Record<string, never> | undefined` (default: `undefined`) - The navigation structure for your application. Omit (or pass an empty object) to render the shell without a hamburger menu and side navigation.
+- **`navRoot`** `LayoutStructureNodeRoot<LayoutStructureNodeRoot<LayoutStructureNode> | LayoutStructureLink> | Record<string, never> | undefined` (default: `undefined`) - The navigation structure for your application. Omit (or pass an empty object) to render the shell without a hamburger menu and side navigation. Top-level children may also be plain links (`LayoutStructureLink`, no `routeId`) to pages outside this app.
 - **`companyName`** `string` (default: empty string) - Company or organization name that appears before the appName in the header.
 - **`userProfile`** `UserProfile | undefined` (default: `undefined`) - User profile information that appears in right navigation menu
 - **`profilelinks`** `ShellItem[]` (default: `[]`) - Array of navigation items for the user profile menu.
 - **`stickyHeader`** `boolean` (default: `true`) - Whether the header should stick to the top when scrolling
 - **`profileMenuDescription`** `string` (default: `'Open User Menu'`) - Screen reader text for the profile menu button
 - **`profileMenuClose`** `string` (default: `profileMenuDescription.replace('open', 'close').replace('Open', 'Close')`) - Screen reader text for the profile menu button
-- **`overlayText`** `string | undefined` (default: `undefined`) - The name of your environment, e.g. DEV, QUAL, PROD. This will be backgrounded behind your header so users can identify whether they are working in prod or not.
+- **`overlayText`** `string | undefined` (default: `undefined`) - The name of your environment, e.g. DEV, QUAL, PROD. This will be backgrounded behind your header so users can identify whether they are working in prod or not. It also decides whether version info shows when `showVersionInfo` is not set.
+- **`showVersionInfo`** `boolean | undefined` (default: `undefined`) - Whether the profile menu shows version info, which is meant for app staff troubleshooting. Leave it unset to follow `overlayText`: version info shows when `overlayText` is set and is hidden when it is blank, as it is in PROD. To let admins see it in PROD, pass something like `showVersionInfo={isAdmin \|\| isNotBlank(PUBLIC_ENVIRONMENT)}`, where `isAdmin` comes from your app's own role check.
+- **`apiVersion`** `string | undefined` (default: `undefined`) - Your app's API version, shown on an "API version:" line in the profile menu's version info for troubleshooting. No line is shown when it is blank. Visibility follows `showVersionInfo`.
+- **`uiVersion`** `string | undefined` (default: `undefined`) - Your app's UI version, shown on a "UI version:" line in the profile menu's version info for troubleshooting. No line is shown when it is blank. Visibility follows `showVersionInfo`.
 - **`reverseWeights`** `boolean` (default: `false`) - Reverse the font weights of company name and app name.
 - **`expandedNav`** `boolean` (default: `true`) - Control whether nav items are expanded by default
 - **`impersonate`** `Impersonate | undefined` (default: `undefined`) - Controls for user impersonate
@@ -1795,20 +2137,6 @@ Import: `import { CardSkeleton } from '@txstate-mws/carbon-svelte'`
 
 - **`width`** (default: `300`) - The width of the card in pixels
 
-### ExpandCollapseAll
-
-> One ghost button that opens or closes every member of a collapsible set at once, labelled to describe what the next activation will do. `members` is the whole input: the label is derived from it, and an empty set renders nothing. `PanelGroup` and `ColumnList` each own their set and can render this already wired, so most pages never build the array themselves. The **root element is a wrapper `div`, not the Button**, and `class` is the only prop forwarded to it. That is what lets a caller position the control without colliding with carbon's button classes. In a flex row the wrapper is exactly the Button's height, so it costs no layout. @example ```svelte <script lang="ts"> import { ExpandCollapseAll, PanelGroup, Panel } from '@txstate-mws/carbon-svelte' </script> <PanelGroup let:members let:expandAll let:collapseAll> <ExpandCollapseAll class="[ flex justify-end mb-2 ]" {members} on:expand={expandAll} on:collapse={collapseAll} /> <Panel expandable title="Petition">…</Panel> <Panel expandable title="Supporting documents">…</Panel> <Panel expandable title="Advisor recommendation">…</Panel> <Panel expandable title="Course substitutions">…</Panel> <Panel expandable title="Decision history">…</Panel> </PanelGroup> ```
-
-Import: `import { ExpandCollapseAll } from '@txstate-mws/carbon-svelte'`
-
-<!-- no upstream doc at this version; props extracted from the component source -->
-
-#### Props
-
-- **`members`** `boolean[]` **(required)** - The expanded state of every member of the collapsible set, one boolean each. The label reads "Collapse all" only while every member is expanded, and an empty array renders nothing. Inside a `PanelGroup` this is the group's `let:members`; `ColumnList` builds it from its expandable rows; any other set (e.g. carbon `Accordion`, your own markup) builds it itself.
-- **`size`** `'small' | 'medium' | 'large'` (default: `'medium'`) - Button size.
-- **`describedById`** `string | undefined` (default: `undefined`) - Id of an element naming the set this button acts on, applied to the Button as `aria-describedby`.
-
 ### FilterUISkeleton
 
 Import: `import { FilterUISkeleton } from '@txstate-mws/carbon-svelte'`
@@ -1824,29 +2152,6 @@ Import: `import { FilterUISkeleton } from '@txstate-mws/carbon-svelte'`
 Import: `import { GeneralTextSkeleton } from '@txstate-mws/carbon-svelte'`
 
 <!-- no upstream doc at this version; props extracted from the component source -->
-
-### Image
-
-> A single presentational image, rendered as exactly one img element with no wrapper. Three layout modes: `aspect` locks a ratio and cover-crops; `cropHeight` crops to a fixed CSS height at whatever width the container gives; with neither, the image renders at its intrinsic ratio, never upscaling past its natural width. `anchor` picks the visible region in both crop modes. While the file downloads the box is reserved empty space. Give intrinsic images `width` and `height` so the browser can reserve it before the file arrives. `class`, `style` and any other undeclared attribute (fetchpriority, crossorigin, id, ...) all land on the img. Purely presentational: a consumer who needs a linked image wraps it in an anchor. @example ```svelte <script lang="ts"> import { Image } from '@txstate-mws/carbon-svelte' </script> <Image src="/photo.jpg" aspect="widescreen" anchor={{ x: 75, y: 25 }} /> ``` A banner cropped to a fixed height at fluid width: ```svelte <Image src="/photo.jpg" cropHeight="180px" anchor="object-bottom" /> ``` Intrinsic ratio with the box reserved from the file's real pixel dimensions: ```svelte <Image src="/photo.jpg" width={1600} height={900} /> ```
-
-Import: `import { Image } from '@txstate-mws/carbon-svelte'`
-
-<!-- no upstream doc at this version; props extracted from the component source -->
-
-#### Props
-
-- **`src`** `string | undefined` (default: `undefined`) - Image source URL. Optional so async data can be passed directly: with `src` undefined the component renders nothing.
-- **`alt`** (default: `''`) - Alt text for accessibility. Defaults to empty string: images are decorative by default. When `alt` describes specific content and the image is cropped (`aspect` or `cropHeight`), choose `anchor` appropriately so cover-cropping doesn't cut away what the alt text describes.
-- **`srcset`** `string | undefined` (default: `undefined`) - Native srcset attribute, passed through to the img element: the same image at several widths ('/photo-400.jpg 400w, /photo-800.jpg 800w'), letting the browser download the smallest file that will still look sharp. Pairs with `sizes`.
-- **`sizes`** `string | undefined` (default: `undefined`) - Native `sizes` attribute. Passed through as given, but a lazy image that has a `srcset` and no `sizes` gets `'auto'` by default, so the browser picks a candidate sized to the laid-out box instead of assuming 100vw.
-- **`loading`** `'lazy' | 'eager'` (default: `'lazy'`) - Native loading attribute for the img element. Defaults to 'lazy': the file is not fetched until the image is about to scroll into view.
-- **`width`** `number | undefined` (default: `undefined`) - The image file's intrinsic width in pixels, passed through as the native `width` attribute. Set it together with `height` in intrinsic mode: the browser derives an aspect ratio from the pair and reserves the box before the file arrives, which prevents layout shift. Ignored for layout in the crop modes (`aspect` or `cropHeight`), since CSS already gives the box. These are pixel counts, not CSS lengths.
-- **`height`** `number | undefined` (default: `undefined`) - The image file's intrinsic height in pixels, passed through as the native `height` attribute. See `width`.
-- **`anchor`** `ImageAnchor` (default: `'object-center'`) - Which part of the image stays visible when it is cover-cropped: one of the nine `object-*` position shorthands, or an `{ x, y }` focal point in percentages. Live in both crop modes (`aspect` or `cropHeight`); inert in intrinsic mode. A focal point keeps its relative position in the crop (CSS `object-position` semantics); it is never pulled to the center.
-- **`aspect`** `ImageAspect | undefined` (default: `undefined`) - Locks the image to an aspect ratio, cropping via cover-fit: 'square' (1:1), 'widescreen' (16:9), 'standard' (4:3), any CSS ratio string like '21/9', or a bare width/height number like 1.7778. Ratio strings use the CSS slash form; a colon form like '4:5' is invalid CSS and the browser silently drops it, leaving the image uncropped. When omitted the image renders at its intrinsic ratio with no cropping, unless `cropHeight` is set.
-- **`cropHeight`** `string | undefined` (default: `undefined`) - Crops the image to an explicit CSS height ('180px', '50vh', '100%') at whatever width the container gives, via cover-fit, which also upscales a file smaller than the box. This is the unlocked mode, for banners and fills where the ratio can't be known ahead of time. Percentage heights resolve against the parent, which must be sized; against an unsized parent they silently behave as auto. Ignored when `aspect` is set.
-- **`className`** (default: `''`) - Extra classes for the img, the hook for placing and sizing the component from outside.
-- **`style`** `string | undefined` (default: `undefined`) - Inline styles for the img. The component's own style directives reserve `aspect-ratio`, `height` and `object-position` in every mode, so Svelte drops those properties from this string. The `aspect`, `cropHeight` and `anchor` props are the way to set them.
 
 ### LoadingIcon
 
@@ -1868,22 +2173,15 @@ Import: `import { PanelDialog } from '@txstate-mws/carbon-svelte'`
 - **`submitText`** (default: `'Submit'`) - Text for the submit button. Set to empty string to hide.
 - **`errorText`** (default: `''`) - Error message to display at the bottom of the panel dialog.
 - **`dialogelement`** `HTMLDialogElement | undefined` (default: `undefined`)
-- **`centered`** (default: `false`) - If true, displays the dialog in the center of the screen instead of as a side panel.
+- **`centered`** (default: `false`) - If true, displays the dialog in the center of the screen instead of as a side panel. Has no effect when `size` is 'fullscreen'.
 - **`disableSubmit`** (default: `false`) - Disables the submit button when true.
 - **`loadingSubmit`** (default: `false`) - Show a loading spinner on the submit button and disable it when true.
-- **`size`** `'small' | 'large'` (default: `'small'`) - Size of the dialog. 'small' is 32rem wide, 'large' is 64rem wide and centered.
+- **`size`** `'small' | 'large' | 'fullscreen'` (default: `'small'`) - Size of the dialog. 'small' is 32rem wide, 'large' is 64rem wide and centered. 'fullscreen' covers the entire viewport at every screen size and ignores `centered`.
 
-### PanelGroup
+### RichTextDisplay
 
-Import: `import { PanelGroup } from '@txstate-mws/carbon-svelte'`
-
-<!-- no upstream doc at this version; props extracted from the component source -->
-
-#### Props
-
-- **`showExpandAll`** (default: `false`) - One Panel's handle on the group. / export interface PanelMembership { /** This Panel's state, narrowed to one boolean. / expanded: Readable<boolean> /** This Panel pushing its own change up: a header click, or an app writing `expanded`. */ report: (expanded: boolean) => void /** Call on destroy. Drops the key from the mounted set and keeps its state. */ leave: () => void } export interface PanelGroupContextValue { /** Called by an expandable Panel as it mounts. Seeds state on first sight only, so a Panel remounting under the same key reads back the state it left. / join: (finalKey: string, initial: boolean) => PanelMembership } /** Module scope on purpose: an instance-scope key is a fresh object per instance. / export const PANEL_GROUP_CONTEXT = {} </script> <script lang="ts"> import { dev } from '$app/environment' import { setContext } from 'svelte' import { derived, writable } from 'svelte/store' import ExpandCollapseAll from './ExpandCollapseAll.svelte' /** Render an expand-all control above the group's Panels, right aligned. Leave it off and wire your own `ExpandCollapseAll` from the `let:` slot props when the control belongs in a toolbar you already have.
-- **`expandAllSize`** `'small' | 'medium' | 'large'` (default: `'medium'`) - Size of the built-in expand-all control. Only used when `showExpandAll` is set; a control you place yourself takes its own `size` prop.
-- **`describedById`** `string | undefined` (default: `undefined`) - Id of an element naming this group, forwarded to the built-in "Expand all" control as `aria-describedby` so a screen reader user can tell two "Expand all" buttons apart when a screen has more than one set.
+Exported by `@txstate-mws/carbon-svelte` 1.15.0. No upstream documentation and no readable source at this version - read
+`node_modules/@txstate-mws/carbon-svelte/dist/RichTextDisplay.svelte` directly.
 
 ### ScrollOverflow
 
@@ -1924,6 +2222,16 @@ Import: `import { TileSkeleton } from '@txstate-mws/carbon-svelte'`
 - **`width`** (default: `244`) - The width of all cards in pixels
 - **`description`** (default: `false`)
 
+### TipTapEditor
+
+Exported by `@txstate-mws/carbon-svelte` 1.15.0. No upstream documentation and no readable source at this version - read
+`node_modules/@txstate-mws/carbon-svelte/dist/TipTapEditor.svelte` directly.
+
+### ToolSettingsDialog
+
+Exported by `@txstate-mws/carbon-svelte` 1.15.0. No upstream documentation and no readable source at this version - read
+`node_modules/@txstate-mws/carbon-svelte/dist/ToolSettingsDialog.svelte` directly.
+
 ## carbon-svelte: form fields
 
 Imported from `@txstate-mws/carbon-svelte`. Fields are useless outside a `Form` or `PanelFormDialog`
@@ -1959,7 +2267,7 @@ Import: `import { FieldCardCheckboxList } from '@txstate-mws/carbon-svelte'`
 - **`ariaLabelledBy`** `string | undefined` (default: `undefined`) - ID of an element that labels the field group. Using aria-labelledby will override the legend/labelText for screen readers.
 - **`ariaDescribedBy`** `string | undefined` (default: `undefined`) - ID of an element that describes the field group. Use this for supplementary instructions or hints.
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
-- **`disabled`** `boolean` (default: `false`) - When true, the entire field group is disabled.
+- **`disabled`** `boolean | undefined` (default: `false`) - When true, the entire field group is disabled.
 - **`helperText`** `string | undefined` (default: `undefined`) - Optional helper text to display below the legend
 - **`cardSize`** `string` (default: `'20rem'`) - CSS size for the grid minimum item width (like CardGrid)
 - **`gap`** `string` (default: `'16px'`) - Gap between cards in the grid
@@ -2102,7 +2410,7 @@ Import: `import { FieldCardCheckboxList } from '@txstate-mws/carbon-svelte'`
     items={configs}
     json
   />
-  <div class="mt-6 p-4">Selected values (should be objects like [{`{id:1,...}`}]):</div>
+  <div class="mt-6 p-4">Selected values (should be objects like [{'{id:1,...}'}]):</div>
   <pre class="mt-4">{JSON.stringify(data, null, 2)}</pre>
 </Form>
 ```
@@ -2124,7 +2432,7 @@ Import: `import { FieldCardRadio } from '@txstate-mws/carbon-svelte'`
 - **`ariaLabelledBy`** `string | undefined` (default: `undefined`) - ID of an element that labels the field group. Using aria-labelledby will override the legend/labelText for screen readers.
 - **`ariaDescribedBy`** `string | undefined` (default: `undefined`) - ID of an element that describes the field group. Use this for supplementary instructions or hints.
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
-- **`disabled`** `boolean` (default: `false`) - When true, the entire field group is disabled.
+- **`disabled`** `boolean | undefined` (default: `false`) - When true, the entire field group is disabled.
 - **`helperText`** `string | undefined` (default: `undefined`) - Optional helper text to display below the legend
 - **`cardSize`** `string` (default: `'20rem'`) - CSS size for the grid minimum item width (like CardGrid)
 - **`gap`** `string` (default: `'16px'`) - Gap between cards in the grid
@@ -2275,6 +2583,7 @@ Import: `import { FieldCheckbox } from '@txstate-mws/carbon-svelte'`
 - **`labelText`** `string` **(required)** - The label text for the checkbox.
 - **`helperText`** `string` (default: empty string) - Helper text to display below the checkbox.
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
+- **`disabled`** `boolean | undefined` (default: `undefined`)
 
 #### Events
 
@@ -2337,6 +2646,7 @@ Import: `import { FieldCheckboxList } from '@txstate-mws/carbon-svelte'`
 - **`ariaLabelledBy`** `string | undefined` (default: `undefined`) - ID of an element that labels the field group using aria-labelledby will override the legend/labelText for screen readers. This is useful when appropriate label text exists outside of the component itself.
 - **`serialize`** `((value: any) => string) | undefined` (default: `undefined`) - This field returns an array, but each checkbox has its own value, which needs to be serialized/deserialized independently. This function should take the checkbox item's value and return a string representation of it.
 - **`deserialize`** `((value: string) => any) | undefined` (default: `undefined`) - This field returns an array, but each checkbox has its own value, which needs to be serialized/deserialized independently. This function should take the string representation of a checkbox item's value (as returned by `serialize`) and return the original value.
+- **`disabled`** `boolean | undefined` (default: `undefined`)
 
 #### Slots
 
@@ -2357,7 +2667,8 @@ Import: `import { FieldCheckboxList } from '@txstate-mws/carbon-svelte'`
 ```svelte
 <script lang="ts">
   import { Form } from '@txstate-mws/carbon-svelte'
-  import { FieldCheckboxList, type CheckboxListItem } from '@txstate-mws/carbon-svelte'
+  import { FieldCheckboxList } from '@txstate-mws/carbon-svelte'
+  import type { CheckboxListItem } from '@txstate-mws/carbon-svelte'
   import { Button } from 'carbon-components-svelte'
 
   const items: CheckboxListItem[] = [
@@ -2397,24 +2708,26 @@ Import: `import { FieldCombobox } from '@txstate-mws/carbon-svelte'`
 
 #### Props
 
-- **`label`** `string` (default: empty string) - Label text that displays above the input. Falls back to labelText if not provided
-- **`labelText`** `string` (default: empty string) - Alternative label text that displays above the input
+- **`label`** `string` (default: empty string) - Label text that displays above the input. Used only when labelText is not provided
+- **`labelText`** `string` (default: empty string) - Label text that displays above the input. Takes precedence over label
 - **`hideLabel`** `boolean | undefined` (default: `undefined`) - Whether to visually hide the label
 - **`items`** `ComboMenuItem[]` (default: `[]`) - Array of items to display in the dropdown
 - **`notNull`** `boolean` (default: `false`) - Whether the field is required
 - **`inputvalue`** `string` (default: empty string) - Current input value in the text field portion of the combo box
 - **`autoHighlight`** `'none' | 'first-match' | undefined` (default: `'first-match'`) - Controls automatic highlighting of matching items while typing. Defaults to `'first-match'`. Set to `'none'` to disable automatic highlighting.
+- **`wrapOptions`** `boolean` (default: `true`)
 - **`allowFreeEntry`** `boolean` (default: `false`) - When true, the dropdown surfaces a synthetic "create" option whenever the user's typed text doesn't match an existing item. Selecting it commits the typed string as the form value. Customize the option's label via `freeEntryText`.  Distinct from Carbon's `allowCustomValue`, which only preserves typed text in the input on blur without committing it to the form.
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
-- **`freeEntryText`** `(str: any) => string` - Formats the label of the "create" suggestion in the dropdown when `allowFreeEntry` is enabled. Receives the current input value and returns the display string. This affects only the dropdown label --- the value committed to the form is always the raw input.
+- **`freeEntryText`** `(str: string) => string` (default: `(str: string) => `create "${str}"``) - Formats the label of the "create" suggestion in the dropdown when `allowFreeEntry` is enabled. Receives the current input value and returns the display string. This affects only the dropdown label --- the value committed to the form is always the raw input.
 
   ```ts
   freeEntryText={(str) => `Add "${str}" as a new tag`}
   ```
-- **`loading`** `boolean` (default: `false`) - When true, shows a "Loading options..." row in the dropdown while more options load.
+- **`loading`** `boolean` (default: `false`) - When true, shows a "Loading options..." row in the dropdown while more options load.  The row is a real listbox option: reachable by arrow and End keys, counted in the option total a screen reader announces, and refused on every selection path. That row is the whole screen reader signal, deliberately. There is no live region, because the row is reachable through ordinary navigation and a second channel would only be chattier without being more reliable. FieldSelect works the same way, and adds `aria-busy` on the select.
 - **`loadingText`** `string` (default: `'Loading options...'`) - Text shown in the loading indicator row.
 - **`serialize`** `((value: any) => string) | undefined` (default: `undefined`) - Function to convert field values to strings for display
 - **`deserialize`** `((value: string) => any) | undefined` (default: `undefined`) - Function to convert strings back to field values
+- **`disabled`** `boolean | undefined` (default: `undefined`) - Indicates if the field is disabled.
 
 #### Events
 
@@ -2465,7 +2778,7 @@ This component forwards additional props to the underlying component via `$$rest
 
 ### FieldDate
 
-> A form field component that combines handles date input and selection
+> A form field for selecting a single date. Users can type the date or pick it from the calendar.
 
 Import: `import { FieldDate } from '@txstate-mws/carbon-svelte'`
 
@@ -2477,12 +2790,14 @@ Import: `import { FieldDate } from '@txstate-mws/carbon-svelte'`
 - **`helperText`** `string | undefined` (default: `undefined`) - The helper text for the field.
 - **`size`** `'sm' | 'xl' | undefined` (default: `undefined`) - The size of the field.
 - **`placeholder`** `string | undefined` (default: `'mm/dd/yyyy'`) - The placeholder text for the field.
-- **`disabled`** `boolean` (default: `false`) - Indicates if the field is disabled.
+- **`disabled`** `boolean | undefined` (default: `undefined`) - Indicates if the field is disabled.
+- **`readonly`** `boolean | undefined` (default: `undefined`) - Indicates if the field is read-only.
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
 - **`hideLabel`** `boolean | undefined` (default: `undefined`) - Indicates if the label should be hidden.
 - **`timeZone`** `string | undefined` (default: `undefined`) - The time zone for the field.
 - **`beginningOfDay`** `boolean` (default: `false`) - Set the time to the beginning of the day (00:00:00).
 - **`endOfDay`** `boolean` (default: `false`) - Set the time to the end of the day (23:59:59).
+- **`clearable`** `boolean` (default: `true`) - Show a button that clears the date while the field has a value. Set to false to hide it.
 
 #### Events
 
@@ -2522,6 +2837,72 @@ This component forwards additional props to the underlying component via `$$rest
 </Form>
 ```
 
+### FieldDateRange
+
+> A form field for selecting a date range: a start date and an end date, picked together in one calendar.
+
+Import: `import { FieldDateRange } from '@txstate-mws/carbon-svelte'`
+
+#### Props
+
+- **`startPath`** `string` **(required)** - The path to the start date in the form data. It holds what a FieldDate on this path would hold.
+- **`endPath`** `string` **(required)** - The path to the end date in the form data. It holds what a FieldDate on this path would hold.
+- **`startLabelText`** `string` (default: `'Start date'`) - The label for the start date input.
+- **`endLabelText`** `string` (default: `'End date'`) - The label for the end date input.
+- **`notNoon`** `boolean` (default: `false`) - Same as FieldDate's `notNoon`, applied to both dates: store each date as an ISO 8601 date with no time or time zone, e.g. '2024-03-16', instead of a datetime at noon.
+- **`notNull`** `boolean` (default: `false`) - Same as FieldDate's `notNull`, applied to both dates. Only has an effect with `notNoon`: an empty date is stored as '' instead of undefined.
+- **`startDefaultValue`** `string | Date | undefined` (default: `notNull && notNoon ? '' : undefined`) - The default value of the start date.
+- **`endDefaultValue`** `string | Date | undefined` (default: `notNull && notNoon ? '' : undefined`) - The default value of the end date.
+- **`startHelperText`** `string | undefined` (default: `undefined`) - The helper text under the start date input.
+- **`endHelperText`** `string | undefined` (default: `undefined`) - The helper text under the end date input.
+- **`timeZone`** `string | undefined` (default: `undefined`) - Same as FieldDate's `timeZone`, applied to both dates: record each date at noon in this time zone instead of the browser's. Does nothing with `notNoon`.
+- **`beginningOfDay`** `boolean` (default: `false`) - Set the start date's time to the beginning of the day (00:00:00.000). Affects only the start date. Does nothing with `notNoon`.
+- **`endOfDay`** `boolean` (default: `false`) - Set the end date's time to the end of the day (23:59:59.999). Affects only the end date. Does nothing with `notNoon`.
+- **`size`** `'sm' | 'xl' | undefined` (default: `undefined`) - The size of both inputs.
+- **`placeholder`** `string | undefined` (default: `'mm/dd/yyyy'`) - The placeholder text for both inputs.
+- **`disabled`** `boolean | undefined` (default: `undefined`) - Indicates if the field is disabled.
+- **`readonly`** `boolean | undefined` (default: `undefined`) - Indicates if the field is read-only.
+- **`required`** `boolean` (default: `false`) - When true, both inputs are marked as required in the UI: a required range needs both dates. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
+- **`hideLabel`** `boolean | undefined` (default: `undefined`) - Visually hide both labels. They stay available to screen readers. Inside a FilterUI quick filters slot, the labels are hidden unless this is set to false.
+- **`clearable`** `boolean` (default: `true`) - Show a button that clears both dates while the field has a value. Set to false to hide it.
+- **`minDate`** `string | Date | null` (default: `null`) - The earliest date that can be picked, as a Date or an mm/dd/yyyy string.
+- **`maxDate`** `string | Date | null` (default: `null`) - The latest date that can be picked, as a Date or an mm/dd/yyyy string.
+- **`minRangeDays`** `number | undefined` (default: `undefined`) - The shortest range, in days counting both ends, that the calendar lets the user pick. Days that would make a shorter range are disabled once a start date is picked. Typed dates are not checked.
+- **`maxRangeDays`** `number | undefined` (default: `undefined`) - The longest range, in days counting both ends, that the calendar lets the user pick. Days that would make a longer range are disabled once a start date is picked. Typed dates are not checked.
+
+#### Events
+
+| Event | Type | Detail | Description |
+|-------|------|--------|-------------|
+| on:change | dispatched | `{ start: Date \| string \| undefined, end: Date \| string \| undefined }` | - |
+
+This component forwards additional props to the underlying component via `$$restProps`.
+
+#### Example
+
+```svelte
+<script lang="ts">
+  import { Form } from '@txstate-mws/carbon-svelte'
+  import { FieldDateRange } from '@txstate-mws/carbon-svelte'
+
+  async function submit (data: any) {
+    return { success: true, data, messages: [] }
+  }
+</script>
+
+<Form let:data {submit}>
+  <FieldDateRange
+    startPath="startDate"
+    endPath="endDate"
+    beginningOfDay
+    endOfDay
+    required
+  />
+  <div class="mt-6 p-4">Form data values:</div>
+  <pre class="mt-4" data-testid="form-data">{JSON.stringify(data)}</pre>
+</Form>
+```
+
 ### FieldDateTime
 
 > A form field component that combines date and time selection with timezone support.
@@ -2533,11 +2914,13 @@ Import: `import { FieldDateTime } from '@txstate-mws/carbon-svelte'`
 - **`labelText`** `string` **(required)** - The label text displayed above the field.
 - **`helperText`** `string | undefined` (default: `undefined`) - The helper text displayed below the field.
 - **`size`** `'sm' | 'xl' | undefined` (default: `undefined`) - The size variant of the input field.
-- **`disabled`** `boolean` (default: `false`) - Indicates if the field is disabled.
+- **`disabled`** `boolean | undefined` (default: `undefined`) - Indicates if the field is disabled.
+- **`readonly`** `boolean | undefined` (default: `undefined`) - Indicates if the field is read-only.
 - **`hideLabel`** `boolean | undefined` (default: `undefined`) - Indicates if the label should be hidden.
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
 - **`timeZone`** `string | undefined` (default: `undefined`) - The timezone to use for date/time values (e.g. 'America/Chicago'). If not provided, uses the browser's local timezone.
 - **`defaultTime`** `string | undefined` (default: `undefined`) - Pre-fill the time portion of the field with an `HH:MM` 24-hour string (e.g. `'09:00'` or `'13:30'`). When set, picking only a date completes the field. When unset, the user is prompted if they fill in a date but leave the time blank.
+- **`clearable`** `boolean` (default: `true`) - Show a button that clears the date while the field has a value. Set to false to hide it.
 
 #### Events
 
@@ -2588,9 +2971,9 @@ Import: `import { FieldHidden } from '@txstate-mws/carbon-svelte'`
 
 - **`value`** `string | boolean | number | object` (default: empty string) - The value to be stored in the hidden field.
 - **`notNull`** `boolean` (default: `false`) - Indicates if the field value should not be null.
-- **`boolean`** `boolean` (default: `typeof value === 'boolean'`) - Indicates if the value should be treated as a boolean.
-- **`number`** `boolean` (default: `typeof value === 'number'`) - Indicates if the value should be treated as a number.
-- **`json`** `boolean` (default: `typeof value === 'object'`) - Indicates if the value should be treated as an object.
+- **`boolean`** `boolean` (default: `false`) - Indicates if the value should be treated as a boolean.
+- **`number`** `boolean` (default: `false`) - Indicates if the value should be treated as a number.
+- **`json`** `boolean` (default: `false`) - Indicates if the value should be treated as an object.
 
 #### Example
 
@@ -2632,22 +3015,23 @@ Import: `import { FieldMore } from '@txstate-mws/carbon-svelte'`
 #### Props
 
 - **`legendText`** `string | undefined` (default: `undefined`) - The legend text for the form group.
-- **`initialState`** `any | ((index: number) => any)` (default: `undefined`) - Initial state for new items in the array. Can be a value or a function that returns a value based on index.
+- **`initialState`** `any | ((index: number) => any)` (default: `undefined`) - Initial state for new items in the array. Can be a value, or a function that takes the new item's index and returns a value.
 - **`minLength`** `number` (default: `1`) - Minimum number of items required in the array.
 - **`maxLength`** `number | undefined` (default: `undefined`) - Maximum number of items allowed in the array.
 - **`removable`** `boolean` (default: `true`) - Whether items can be removed from the array.
 - **`reorder`** `boolean` (default: `false`) - Whether items can be reordered in the array.
 - **`addMoreText`** `string` (default: `'Add'`) - Text for the add button.
-- **`maxedText`** `string` (default: `'Add'`) - Text for the add button when maximum items are reached.
+- **`maxedText`** `string` (default: `addMoreText`) - Text for the add button when maximum items are reached.
 - **`helperText`** `string | undefined` (default: `undefined`) - Helper text displayed below the legend.
 - **`confirmDelete`** `string | ((item: any) => string) | undefined` (default: `undefined`) - If you want to ask users if they're sure before removing an array element, fill this prop with the question that should be in the confirmation dialog.  Alternatively, you can provide a function to generate the question from the item being deleted. e.g. (item) => `Are you sure you want to delete ${item.name}?`
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
+- **`disabled`** `boolean | undefined` (default: `undefined`) - Indicates if the field is disabled.
 
 #### Slots
 
 | Slot | Slot Props | Description |
 |------|------------|-------------|
-| default | `{ path: string; index: any; value: any; maxed: any; maxLength: number \| undefined; currentLength: any }` | - |
+| default | `{ path: string, index: number, value: any, maxed: boolean, maxLength: number, currentLength: number }` | Rendered once per array item, with that item as the current path context. Give fields inside a path relative to the item (path="title") and never build one out of the slot props, which double-counts the array path. The props are for ids, keys and labels: path is the array's own path and index the current index, so join them yourself if you want the item path. maxLength is the limit as svelte-forms resolved it --- Infinity, not undefined, when no cap is set. |
 
 #### Example
 
@@ -2667,16 +3051,15 @@ Import: `import { FieldMore } from '@txstate-mws/carbon-svelte'`
     helperText="Add one or more phone numbers"
     initialState={initialPhoneNumber}
     required
-    let:path
   >
     <div class="flex gap-4">
       <FieldTextInput
-        path={`${path}.type`}
+        path="type"
         labelText="Type"
         placeholder="e.g., Home, Work, Mobile"
       />
       <FieldTextInput
-        path={`${path}.number`}
+        path="number"
         labelText="Number"
         placeholder="(xxx) xxx-xxxx"
       />
@@ -2696,19 +3079,21 @@ Import: `import { FieldMultiselect } from '@txstate-mws/carbon-svelte'`
 
 #### Props
 
-- **`labelText`** `string | undefined` - The label text for the combo box. This prop has been added to maintain consistency with other form fields, but the prop `label` and `titleText` also exist as restProps from carbon-components-svelte's MultiSelect. If you provide more than one of these props, which you shouldn't, the `labelText` will take precedence, followed by `titleText`, and then `label`.
+- **`labelText`** `string | undefined` (default: `$$restProps.titleText ?? $$restProps.label`) - The label text for the combo box. This prop has been added to maintain consistency with other form fields, but the prop `label` and `titleText` also exist as restProps from carbon-components-svelte's MultiSelect. If you provide more than one of these props, which you shouldn't, the `labelText` will take precedence, followed by `titleText`, and then `label`.
 - **`items`** `ComboMenuItem[]` (default: `[]`) - Array of items to display in the dropdown
 - **`placeholder`** `string` (default: `'Select' + (labelText ? ' ' + labelText : '')`) - Placeholder text shown when no value is selected.
 - **`inputvalue`** `string` (default: empty string) - Current input value in the combo box.
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
 - **`allowFreeEntry`** `boolean` (default: `false`) - Whether to allow users to enter custom values not in the items list.
-- **`freeEntryText`** `(str: string) => string` - Function to generate the text shown for creating a new entry.
+- **`freeEntryText`** `(str: string) => string` (default: `(str) => `create "${str}"``) - Function to generate the text shown for creating a new entry.
 - **`loading`** `boolean` (default: `false`) - When true, shows a "Loading options..." row pinned at the bottom of the dropdown while more options load; selected values stay at the top and in the trigger.
 - **`loadingText`** `string` (default: `'Loading options...'`) - Text shown in the loading indicator row.
 - **`number`** `boolean` (default: `false`) - Whether the values should be treated as numbers.
 - **`json`** `boolean` (default: `false`) - Set to true to serialize/deserialize as JSON
-- **`serialize`** `((value: any) => string)` - Custom function to serialize values for form submission
-- **`deserialize`** `((value: string) => any)` - Custom function to deserialize values from form data
+- **`serialize`** `((value: any) => string)` (default: `undefined`) - Custom function to serialize values for form submission
+- **`deserialize`** `((value: string) => any)` (default: `undefined`) - Custom function to deserialize values from form data
+- **`disabled`** `boolean` (default: `false`) - Indicates if the field is disabled.
+- **`wrapOptions`** `boolean` (default: `true`)
 
 #### Events
 
@@ -2719,7 +3104,7 @@ Import: `import { FieldMultiselect } from '@txstate-mws/carbon-svelte'`
 | on:input | forwarded | - | - |
 | on:keydown | forwarded | - | - |
 | on:keyup | forwarded | - | - |
-| on:select | dispatched | - | - |
+| on:select | dispatched | `any[]` | - |
 
 This component forwards additional props to the underlying component via `$$restProps`.
 
@@ -2756,6 +3141,67 @@ This component forwards additional props to the underlying component via `$$rest
 </Form>
 ```
 
+### FieldMultiSelectTile
+
+> A form field component that presents multiple-choice options as selectable tiles.
+
+Import: `import { FieldMultiSelectTile } from '@txstate-mws/carbon-svelte'`
+
+#### Props
+
+- **`items`** `RadioMenuItem[]` **(required)** - Array of tile options
+- **`number`** `boolean` (default: `false`) - Set to true to treat values as numbers instead of strings
+- **`json`** `boolean` (default: `false`) - Set to true to serialize/deserialize values as JSON strings
+- **`notNull`** `boolean` (default: `false`) - Set to true to prevent null/undefined values (will default to empty array)
+- **`legendText`** `string | undefined` (default: `undefined`) **(deprecated)** - Text to display in the fieldset legend Use `labelText` instead.
+- **`labelText`** `string | undefined` (default: `undefined`) - Alias for `legendText`. Preferred if set.
+- **`ariaLabelledBy`** `string | undefined` (default: `undefined`) - ID of an element that labels the field group. Using aria-labelledby will override the legend/labelText for screen readers.
+- **`ariaDescribedBy`** `string | undefined` (default: `undefined`) - ID of an element that describes the field group. Use this for supplementary instructions or hints.
+- **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
+- **`readonly`** `boolean` (default: `false`) - If true, the selection is shown but cannot be changed. Unlike `disabled`, the tiles stay focusable so their state can still be read.
+- **`disabled`** `boolean | undefined` (default: `undefined`) - Indicates if the field is disabled.
+- **`helperText`** `string | undefined` (default: `undefined`) - Optional helper text to display below the tiles. Replaced by error text when the field is invalid.
+- **`orientation`** `'vertical' | 'horizontal'` (default: `'vertical'`) - Layout orientation for the tiles
+- **`centerHorizontal`** `boolean` (default: `false`) - Center tiles horizontally when orientation is horizontal
+- **`descriptionVisibility`** `'persistent' | 'onSelection'` (default: `'persistent'`) - Controls when tile descriptions are visible. `onSelection` shows a tile's description while that tile is selected.
+- **`serialize`** `((value: any) => string) | undefined` (default: `undefined`) - Custom function to serialize individual item values for form submission. Each item value is serialized independently before being stored in the array.
+- **`deserialize`** `((value: string) => any) | undefined` (default: `undefined`) - Custom function to deserialize individual item values from form data. Each item value is deserialized independently after being retrieved from the array.
+
+#### Events
+
+| Event | Type | Detail | Description |
+|-------|------|--------|-------------|
+| on:blur | dispatched | - | - |
+| on:focus | dispatched | - | - |
+| on:update | dispatched | - | - |
+
+#### Example
+
+```svelte
+<script lang="ts">
+  import { Form } from '@txstate-mws/carbon-svelte'
+  import { FieldMultiSelectTile } from '@txstate-mws/carbon-svelte'
+
+  const toppings = [
+    { value: 'mushroom', label: 'Mushrooms' },
+    { value: 'pepper', label: 'Green peppers' },
+    { value: 'olive', label: 'Black olives' }
+  ]
+</script>
+
+<Form let:data>
+  <FieldMultiSelectTile
+    path="toppings"
+    labelText="Choose your pizza toppings"
+    helperText="Select all that apply."
+    items={toppings}
+    required
+  />
+  <div class="mt-6 p-4">Selected values:</div>
+  <pre class="mt-4">{JSON.stringify(data, null, 2)}</pre>
+</Form>
+```
+
 ### FieldNumber
 
 > A form field component wrapping Carbon's NumberInput with validation and state management.
@@ -2767,6 +3213,7 @@ Import: `import { FieldNumber } from '@txstate-mws/carbon-svelte'`
 - **`notNull`** `boolean` (default: `false`)
 - **`labelText`** `string | undefined` (default: `undefined`)
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
+- **`disabled`** `boolean | undefined` (default: `undefined`) - Indicates if the field is disabled.
 
 #### Events
 
@@ -2819,6 +3266,7 @@ Import: `import { FieldRadio } from '@txstate-mws/carbon-svelte'`
 - **`helperText`** `string | undefined` (default: `undefined`) - Optional helper text to display below the radio group. Replaced by error text when the field is invalid.
 - **`serialize`** `((value: any) => string) | undefined` (default: `undefined`) - Custom serialization function
 - **`deserialize`** `((value: string) => any) | undefined` (default: `undefined`) - Custom deserialization function
+- **`disabled`** `boolean | undefined` (default: `undefined`) - Indicates if the field is disabled.
 
 #### Events
 
@@ -2866,18 +3314,19 @@ Import: `import { FieldRadioTile } from '@txstate-mws/carbon-svelte'`
 - **`number`** `boolean` (default: `false`) - Set to true to treat the value as a number instead of string
 - **`boolean`** `boolean` (default: `false`) - Set to true to treat the value as a boolean
 - **`notNull`** `boolean` (default: `false`) - Set to true to prevent null values
-- **`light`** `boolean` (default: `false`) - Set to true to use the light theme variant
 - **`legendText`** `string | undefined` (default: `undefined`) **(deprecated)** - Text to display in the fieldset legend Use `labelText` instead.
 - **`labelText`** `string | undefined` (default: `undefined`) - Alias for `legendText`. Preferred if set.
 - **`ariaLabelledBy`** `string | undefined` (default: `undefined`) - ID of an element that labels the field group using aria-labelledby will override the legend/labelText for screen readers. This is useful when appropriate label text exists outside of the component itself.
 - **`ariaDescribedBy`** `string | undefined` (default: `undefined`) - ID of an element that describes the field group. Use this for supplementary instructions or hints.
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
+- **`readonly`** `boolean` (default: `false`) - If true, the selection is shown but cannot be changed. Unlike `disabled`, the tiles stay focusable so their state can still be read.
 - **`helperText`** `string | undefined` (default: `undefined`) - Optional helper text to display below the tile group. Replaced by error text when the field is invalid.
 - **`orientation`** `'vertical' | 'horizontal'` (default: `'vertical'`) - Layout orientation for the radio tiles
 - **`centerHorizontal`** `boolean` (default: `false`) - Center tiles horizontally when orientation is horizontal
 - **`descriptionVisibility`** `'persistent' | 'onSelection'` (default: `'persistent'`) - Controls when tile descriptions are visible
 - **`serialize`** `((value: any) => string) | undefined` (default: `undefined`) - Custom function to serialize values for form submission
 - **`deserialize`** `((value: string) => any) | undefined` (default: `undefined`) - Custom function to deserialize values from form data
+- **`disabled`** `boolean | undefined` (default: `undefined`) - Indicates if the field is disabled.
 
 #### Events
 
@@ -2915,6 +3364,99 @@ This component forwards additional props to the underlying component via `$$rest
 </Form>
 ```
 
+### FieldRecorder
+
+> A form field that records audio from the microphone and stores it as a File, just like FieldUpload.
+
+Import: `import { FieldRecorder } from '@txstate-mws/carbon-svelte'`
+
+#### Props
+
+- **`labelText`** `string` **(required)** - The label text shown above the recorder.
+- **`hideLabel`** `boolean` (default: `false`) - Visually hide the label. It is still read by screen readers.
+- **`helperText`** `string` (default: empty string) - Extra information to help the user understand what to record.
+- **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
+- **`disabled`** `boolean | undefined` (default: `undefined`) - Indicates if the field is disabled.
+- **`format`** `'wav' | 'native'` (default: `'wav'`) - `wav` converts every recording to a mono 16-bit PCM WAV, so the server receives the same kind of file from every browser. Uploaded files are converted too (MP3, M4A, MP4 and anything else the browser can decode); a file that can't be decoded is rejected with an error and the field keeps its previous value. If a recording itself fails to convert, the native recording is kept so the user doesn't lose it.  `native` keeps whatever the browser's MediaRecorder produces (usually WebM/Opus in Chrome, Ogg/Opus in Firefox, M4A/AAC in Safari), which is much smaller, and passes uploaded files through untouched.
+- **`sampleRate`** `number` (default: `16000`) - Sample rate for WAV output. 16000 is plenty for speech (about 1.9MB per minute); use 44100 or 48000 for music. Ignored when format is `native`.
+- **`maxDuration`** `number | undefined` (default: `undefined`) - Maximum recording length in seconds. Recording stops automatically when reached, and uploads that run longer are rejected with an error. A `native` upload whose length the browser can't read is let through, so enforce the limit on the server too.
+- **`filenamePrefix`** `string` (default: `'recording'`) - Recordings are named with this prefix followed by the date and time they were made, like `recording-2026-10-06_16.34.56.wav`, so it's obvious when a new recording has replaced an old one. Set it to something meaningful downstream, like the person's name (`Sally Smith-2026-10-06_16.34.56.wav`). Characters that aren't allowed in file names are removed. Uploaded files keep their own names.
+- **`allowUpload`** `boolean` (default: `false`) - When true, an upload button sits next to the record button, and whichever the user uses last replaces the field's value. The upload button always appears when recording isn't possible (no microphone, permission denied, unsupported browser), so the user can still finish the form.
+- **`accept`** `string[] | undefined` (default: `undefined`) - The `accept` list for the upload button. Defaults to `audio/*`, plus `video/mp4` when format is `wav` since its audio track can be extracted.
+- **`recordLabel`** `string` (default: `'Start recording'`) - Label for the button that starts a recording.
+- **`stopLabel`** `string` (default: `'Stop recording'`) - Label for the button that stops a recording.
+- **`rerecordLabel`** `string` (default: `'Record again'`) - Label for the button that replaces an existing recording.
+- **`uploadLabel`** `string` (default: `'Upload a file'`) - Label for the upload button.
+- **`recordButtonKind`** `'primary' | 'secondary' | 'tertiary'` (default: `'primary'`) - Button style for the record button. Use `secondary` or `tertiary` when something else on the page should draw the eye first. When the user can't record, the upload button takes this style instead, since it's the only way to fill the field.
+- **`readonly`** `boolean` (default: `false`) - Indicates if the field is read-only. The record, upload, and remove buttons disappear, leaving the file and its player, or `emptyText` when there's no file.
+- **`emptyText`** `string` (default: `'No recording.'`) - Shown in place of the file when the field is read-only and empty.
+- **`getPlaybackSource`** `((file: FilePreloaded) => FieldRecorderPlaybackSource<FilePreloaded> | undefined) | undefined` (default: `undefined`) - When a form is loaded for editing, the field's value is a FieldUploadPreload describing the saved file, not the file itself, so there's nothing to play until you tell me where the server keeps it. I call this with the preload object (including any extra properties your API added, like a checksum) and show a player for whatever you return. Nothing is downloaded until the user presses play, so a form full of saved recordings doesn't fetch every one of them just to open.  Return `{ url }` when the browser can fetch the file on its own, e.g. with a cookie or a signed link: `file => ({ url: '/api/files/' + file.checksum })`. If your API needs an Authorization header, an `<audio>` element can't send one, so return `{ fetch }` with a function that downloads the file and resolves to a Blob. If that fetch fails, the user gets an error toast and can press play to try again. Returning undefined leaves the file listed without a player.
+
+#### Events
+
+| Event | Type | Detail | Description |
+|-------|------|--------|-------------|
+| on:blur | dispatched | `undefined` | - |
+| on:fallback | dispatched | `{ reason: FieldRecorderFallbackReason }` | - |
+| on:focus | dispatched | `undefined` | - |
+
+#### Example
+
+```svelte
+<script lang="ts">
+  import { Form } from '@txstate-mws/carbon-svelte'
+  import { FieldRecorder } from '@txstate-mws/carbon-svelte'
+  import { fileStringifyReplacer } from '@txstate-mws/carbon-svelte'
+</script>
+
+<Form let:data>
+  <FieldRecorder path="recording" labelText="Record a short introduction" helperText="Say your name and your department." />
+  <div class="mt-6 p-4">form data values, for reference:</div>
+  <pre class="mt-4">{JSON.stringify(data, fileStringifyReplacer, 2)}</pre>
+</Form>
+```
+
+### FieldRichTextEditor
+
+> A rich text editor form field that saves clean HTML, built on Tiptap.
+
+Import: `import { FieldRichTextEditor, RichTextDisplay, TipTapEditor } from '@txstate-mws/carbon-svelte'`
+Types: `import type { ConfigType, ToolbarItem } from '@txstate-mws/carbon-svelte'`
+
+#### Props
+
+- **`labelText`** `string` **(required)**
+- **`notNull`** `boolean` (default: `false`)
+- **`disabled`** `boolean` (default: `false`) - Disables this field. A disabled Form disables every field regardless of this prop.
+
+This component forwards additional props to the underlying component via `$$restProps`.
+
+#### Keyboard
+
+| Key | Action |
+|-----|--------|
+| `Alt + F10` | Move focus to the toolbar (Option + F10 on a Mac; some keyboards also need Fn) |
+| `Alt + F11` | Move focus to the breadcrumbs |
+| `← →` | Move between toolbar buttons or breadcrumbs |
+| `Esc` | From the toolbar or breadcrumbs, return to the text. In the text, arm the next Tab to leave the editor |
+| `Esc then Tab` | Leave the editor (Shift + Tab to go backwards) |
+| `Tab / Shift + Tab` | Inside a list, indent or outdent the item |
+| `Ctrl + B / I / U` | Bold, italic, underline (Cmd on a Mac) |
+| `Ctrl + Shift + L / E / R` | Align left, center, right (Cmd on a Mac) |
+| `Ctrl + Z` | Undo; add Shift to redo |
+
+#### Example
+
+```svelte
+<script lang="ts">
+  import { FieldRichTextEditor, Form } from '$lib'
+</script>
+
+<Form>
+  <FieldRichTextEditor path="description" labelText="Event description" />
+</Form>
+```
+
 ### FieldSelect
 
 > A form field component wrapping Carbon's Select with validation and state management.
@@ -2928,12 +3470,13 @@ Import: `import { FieldSelect } from '@txstate-mws/carbon-svelte'`
 - **`number`** `boolean` (default: `false`) - Set to true to treat the value as a number instead of string
 - **`json`** `boolean` (default: `false`) - Set to true to serialize/deserialize as JSON
 - **`notNull`** `boolean` (default: `false`) - Set to true to prevent null values
-- **`placeholder`** `string` (default: `'Select' + (labelText ? ' ' + labelText : '')`) - Placeholder text shown when no option is selected
+- **`placeholder`** `string` (default: `"Select" or "Select [labelText]" if labelText is provided`) - Placeholder text shown when no option is selected
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
-- **`loading`** `boolean` (default: `false`) - When true, appends a disabled `loadingText` option at the bottom of the dropdown while more options load; the closed trigger still shows the placeholder or current selection.
+- **`loading`** `boolean` (default: `false`) - When true, appends an unselectable `loadingText` option at the bottom of the dropdown while more options load; the closed trigger still shows the placeholder or current selection.
 - **`loadingText`** `string` (default: `'Loading options...'`) - Text shown as the loading indicator.
 - **`serialize`** `((value: any) => string) | undefined` (default: `undefined`) - Custom function to serialize values for form submission
 - **`deserialize`** `((value: string) => any) | undefined` (default: `undefined`) - Custom function to deserialize values from form data
+- **`disabled`** `boolean | undefined` (default: `undefined`) - Indicates if the field is disabled.
 
 #### Events
 
@@ -2987,6 +3530,7 @@ Import: `import { FieldSlider } from '@txstate-mws/carbon-svelte'`
 - **`notNull`** `boolean` (default: `false`) - Set to true to prevent null values
 - **`labelText`** `string` **(required)** - The label text for the slider.
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
+- **`disabled`** `boolean | undefined` (default: `undefined`) - Indicates if the field is disabled.
 
 #### Events
 
@@ -3039,6 +3583,7 @@ Import: `import { FieldTextArea } from '@txstate-mws/carbon-svelte'`
 - **`labelText`** `string` **(required)** - The label text for the text field
 - **`notNull`** `boolean` (default: `false`) - Set to true to prevent null/undefined values
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
+- **`disabled`** `boolean | undefined` (default: `undefined`)
 
 #### Events
 
@@ -3092,6 +3637,7 @@ Import: `import { FieldTextInput } from '@txstate-mws/carbon-svelte'`
 - **`notNull`** `boolean` (default: `false`) - When true, empty string values are converted to null
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
 - **`labelText`** `string` (default: empty string) - Specify the label text
+- **`disabled`** `boolean | undefined` (default: `undefined`)
 
 #### Events
 
@@ -3133,8 +3679,10 @@ Import: `import { FieldTime } from '@txstate-mws/carbon-svelte'`
 #### Props
 
 - **`use12hourclock`** `boolean` (default: `false`) - Use 12-hour clock format instead of 24-hour
-- **`includeTz`** `boolean` (default: `false`) - Include timezone selector in the input
+- **`includeTz`** `boolean` (default: `false`) - Include timezone in the input data
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
+- **`disabled`** `boolean | undefined` (default: `undefined`) - Indicates if the field is disabled.
+- **`readonly`** `boolean | undefined` (default: `undefined`) - Indicates if the field is read-only.
 
 #### Events
 
@@ -3179,6 +3727,7 @@ Import: `import { FieldToggle } from '@txstate-mws/carbon-svelte'`
 - **`helperText`** `string` (default: empty string) - Helper text displayed below the checkbox
 - **`labelText`** `string` **(required)** - The label text for the toggle.
 - **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
+- **`disabled`** `boolean | undefined` (default: `undefined`) - Indicates if the field is disabled.
 
 #### Events
 
@@ -3231,13 +3780,17 @@ Import: `import { FieldUpload } from '@txstate-mws/carbon-svelte'`
 - **`hideLabel`** `boolean` (default: `false`) - Set this if you are placing the field inside a larger structure like a table. The label will still be read by screen readers.
 - **`helperText`** `string` (default: empty string) - Extra information to help the user understand what to do. Good place for instructions about which file types are allowed and the maximum file size.
 - **`showHelperTextBelowInput`** `boolean` (default: `false`) - When true, the helper text will be shown below the input instead of above it. This is useful when the input has limited space.
-- **`required`** `boolean` (default: `false`) - When true, the field is marked as required in the UI. This is only for visual indication and does not affect validation. Validation is handled by the API that receives the data.
+- **`required`** `boolean` (default: `false`) - Marks the field as required: an asterisk on screen and the word "required" for screen readers. It does not affect validation; the API that receives the data handles that.
 - **`buttonLabel`** `string` (default: `'Upload'`) - The label text for the button or dropzone.
 - **`dropZoneLabel`** `string` (default: `'Drag and drop files or click to upload.'`) - The label text for the dropzone area.
 - **`dropzoneSize`** `'small' | 'default' | 'large'` (default: `'default'`) - If multiple is true, this may be set to control the size (height) of the dropzone.
 - **`hideButtonAfterUpload`** `boolean` (default: `false`) - If true, the upload button will disappear after upload. This is useful in places like ColumnList, Structured list, or somewhere the vertical space is limited. Note, this is not available for multiple uploads.
-- **`iconOnlyError`** `boolean` (default: `false`) - If true, error messages will only show as icons without descriptive text.
+- **`iconOnlyError`** `boolean` (default: `false`) - If true, error messages will only show as icons without descriptive text. On a `multiple` upload, errors for the field as a whole still show as text, since there is no file to mark.
+- **`disabled`** `boolean | undefined` (default: `undefined`) - Indicates if the field is disabled.
 - **`progress`** `number | undefined` (default: `undefined`) - Optional 0-to-1 ratio. When provided, a determinate Carbon ProgressBar is shown below the file list while the form is submitting (and Carbon's per-file spinner is hidden). When left undefined, no ProgressBar is rendered and Carbon's per-file spinner indicates upload activity. Update this from your upload helper's byte-progress callback (e.g. `graphqlWithUploads`'s `progress` option).
+- **`readonly`** `boolean` (default: `false`) - Indicates if the field is read-only. The upload button, dropzone, and remove buttons disappear, leaving only the list of files, or `emptyText` when there are none.
+- **`emptyText`** `string` (default: `'No file uploaded.'`) - Shown in place of the file list when the field is read-only and has no files.
+- **`maxFiles`** `number | undefined` (default: `undefined`) - The most files the user should upload when `multiple` is true. Shows a count against the limit and turns it red when the user goes over, but never blocks adding files: the API that receives the upload must enforce the limit. Ignored when `multiple` is false.
 
 #### Events
 
@@ -3245,6 +3798,7 @@ Import: `import { FieldUpload } from '@txstate-mws/carbon-svelte'`
 |-------|------|--------|-------------|
 | on:blur | dispatched | - | - |
 | on:focus | dispatched | - | - |
+| on:rejected | forwarded | - | - |
 
 This component forwards additional props to the underlying component via `$$restProps`.
 
@@ -3260,11 +3814,12 @@ Import: `import { Form } from '@txstate-mws/carbon-svelte'`
 - **`submit`** `((state: T) => Promise<SubmitResponse<T>>) | undefined` (default: `undefined`) - Function called when form is submitted. Should return a Promise that resolves with submission results
 - **`validate`** `((state: T) => Promise<Feedback[]>) | undefined` (default: `undefined`) - Function called to validate form data. Should return a Promise that resolves with array of validation messages
 - **`preload`** `T | undefined` (default: `undefined`) - Initial form data to preload
-- **`submitText`** `string` (default: `'Submit'`) - Text to display on the submit button
+- **`submitText`** `string` (default: `"Submit"`) - Text to display on the submit button
 - **`hideFallbackMessage`** `boolean` (default: `false`) - Whether to hide the fallback validation error message
 - **`submitIcon`** `typeof SvelteComponent | Component` (default: `Save`) - Icon component to display on submit button
 - **`unsavedWarning`** `boolean | string | { heading?: string, message?: string }` (default: `false`) - Show a warning when navigating away with unsaved changes. Pass `true` to enable with the default heading and message, a string to customize just the message, or an object to customize the `heading` and/or `message`. Browser tab close / quit / hard reload triggers the native browser prompt instead, whose text cannot be customized.
 - **`disableSaveUntilChanged`** `boolean` (default: `false`) - Whether to disable the save button until form values have changed
+- **`disabled`** `boolean` (default: `false`) - Whether to disable all inputs inside the form
 
 #### Slots
 
@@ -3361,24 +3916,22 @@ Import: `import { FormSection } from '@txstate-mws/carbon-svelte'`
       <FieldMultiselect
         filterable
         path="outcomesStatus"
-        titleText="Outcomes Status"
         labelText="Outcomes status"
         items={[
-            { value: 'pending', label: 'Pending' },
-            { value: 'inProgress', label: 'In Progress' },
-            { value: 'completed', label: 'Completed' }
+          { value: 'pending', label: 'Pending' },
+          { value: 'inProgress', label: 'In Progress' },
+          { value: 'completed', label: 'Completed' }
         ]}
       />
       <FieldMultiselect
         filterable
         path="resultsStatus"
-        titleText="Results Status"
         labelText="Results status"
         items={[
-            { value: 'draft', label: 'Draft' },
-            { value: 'submitted', label: 'Submitted' },
-            { value: 'approved', label: 'Approved' },
-            { value: 'rejected', label: 'Rejected' }
+          { value: 'draft', label: 'Draft' },
+          { value: 'submitted', label: 'Submitted' },
+          { value: 'approved', label: 'Approved' },
+          { value: 'rejected', label: 'Rejected' }
         ]}
       />
     </FormSection>
@@ -3403,9 +3956,9 @@ Import: `import { PanelFormDialog } from '@txstate-mws/carbon-svelte'`
 - **`title`** `string` **(required)** - Dialog title text
 - **`open`** `boolean` (default: `false`) - Controls dialog visibility
 - **`unsavedWarning`** `boolean | string | { heading?: string, message?: string }` (default: `false`) - Show a warning when navigating away with unsaved changes. Pass `true` to enable with the default heading and message, a string to customize just the message, or an object to customize the `heading` and/or `message`. Browser tab close / quit / hard reload triggers the native browser prompt instead, whose text cannot be customized.
-- **`centered`** `boolean` (default: `false`) - Center the dialog on screen
+- **`centered`** `boolean` (default: `false`) - Center the dialog on screen. Has no effect when `size` is 'fullscreen'.
 - **`disableSaveUntilChanged`** `boolean` (default: `false`) - Disable save button until form values change
-- **`size`** `'small' | 'large'` (default: `'small'`) - Size of the dialog. 'small' is 32rem wide, 'large' is 64rem wide and centered.
+- **`size`** `'small' | 'large' | 'fullscreen'` (default: `'small'`) - Size of the dialog. 'small' is 32rem wide, 'large' is 64rem wide and centered. 'fullscreen' covers the entire viewport at every screen size and ignores `centered`.
 - **`id`** `string` (default: `randomid()`) - The ID for the form
 
 #### Slots
@@ -3446,28 +3999,30 @@ This component forwards additional props to the underlying component via `$$rest
   import { FieldTextArea } from '@txstate-mws/carbon-svelte'
 
   let panelOpen = false
+  const thing = { name: 'Existing name', type: 'animal', additionalInfo: 'More details' }
 </script>
 
 <Button on:click={() => { panelOpen = true }}>Open Panel</Button>
 
 <PanelFormDialog
-  title="Create Thing"
-  submit={async (data) => { await sleep(1000); return { success: true, data, messages: [] } }}
+  title="Edit Thing"
+  submit={async data => { await sleep(1000); return { success: true, data, messages: [] } }}
   open={panelOpen}
+  preload={thing}
   on:cancel={() => { panelOpen = false }}
   on:saved={e => { alert('Saved: ' + JSON.stringify(e.detail, null, 2)); panelOpen = false }}
   unsavedWarning
   disableSaveUntilChanged
   let:data>
-  <FieldTextInput path="name" labelText="Name" required defaultValue="Default name" autofocus />
+  <FieldTextInput path="name" labelText="Name" required autofocus />
   <FieldRadio path="type" legendText="Type" orientation="vertical" items={[
     { label: 'Animal', value: 'animal' },
     { label: 'Vegetable', value: 'vegetable', disabled: true },
     { label: 'Mineral', value: 'mineral' },
     { label: 'Other', value: 'other' }
-  ]} defaultValue="animal" notNull required />
+  ]} notNull required />
   {#if data.type === 'other'}<FieldTextInput path="othertype" labelText="Other Type" required />{/if}
-  <FieldTextArea path="additionalInfo" labelText="Additional information" maxCount={250} defaultValue="More details" />
+  <FieldTextArea path="additionalInfo" labelText="Additional information" maxCount={250} />
   <pre style="margin-top: 1em">{JSON.stringify({ data }, null, 2)}</pre>
 </PanelFormDialog>
 ```
@@ -3485,14 +4040,14 @@ Import: `import { FieldMultiselectPills } from '@txstate-mws/carbon-svelte'`
 - **`path`** `string` **(required)**
 - **`getOptions`** `(search: string) => Promise<PopupMenuItem[]>` **(required)** - Function to pass to the component that tells it how to use the text in the text input to determine what `PopupMenuItem[]` should be displayed in the `<PopupMenu>`. Items already 'selected' from the popup menu will be tracked and automatically filtered from the popup if returned as one of the `PopupMenuItem[]` by `getOptions`.
 - **`id`** (default: `randomid()`)
-- **`labelText`** `string` (default: `''`)
+- **`labelText`** (default: `''`)
 - **`placeholder`** (default: `''`) - Text to display in the text input when it's empty.
 - **`disabled`** `boolean | undefined` (default: `undefined`) - When there are no items (e.g. it's a filtered search and there were no results), we still display one disabled item in the menu to let the user know what is going on. Use this prop to specify the message. */ /** Indicates if the field is disabled.
 - **`defaultValue`** `string[]` (default: `[]`)
 - **`conditional`** `boolean | undefined` (default: `undefined`)
 - **`required`** (default: `false`)
 - **`maxSelections`** (default: `0`) - Max number of selections to be allowed before disabling the input - 0 for unlimited.
-- **`lookupByValue`** `(val: string) => Promise<PopupMenuItem | undefined>` (default: `async (val) => { const options = await getOptions(val); return options.find((opt) => opt.value === val) }`)
+- **`lookupByValue`** `(val: string) => Promise<PopupMenuItem | undefined>` (default: `async val => { const options = await getOptions(val); return options.find(opt => opt.value === val) }`)
 - **`extradescid`** `string | undefined` (default: `undefined`)
 - **`helperText`** `string | undefined` (default: `undefined`)
 
@@ -3530,6 +4085,7 @@ Import: `import { FormInlineNotification } from '@txstate-mws/carbon-svelte'`
 #### Props
 
 - **`message`** `Feedback` **(required)** - API response that can be used to display notifications.
+- **`role`** `'alert' | 'status'` (default: `'status'`) - Live region role. `status` (polite) suits field notices, which can appear while the user types. Use `alert` for a message inserted with a submit
 
 ## Carbon components
 
@@ -3544,10 +4100,12 @@ Import: `import { Accordion } from 'carbon-components-svelte'`
 
 #### Props
 
-- **`align`** `"start" | "end"` (default: `"end"`) - Specify alignment of accordion item chevron icon.
-- **`size`** `"sm" | "xl"` (default: `undefined`) - Specify the size of the accordion.
-- **`disabled`** `boolean` (default: `false`) - Set to `true` to disable the accordion
-- **`skeleton`** `boolean` (default: `false`) - Set to `true` to display the skeleton state
+- **`align`** `string` (default: `"end"`)
+- **`size`** (default: `undefined`)
+- **`flush`** `boolean` (default: `false`)
+- **`disabled`** `boolean` (default: `false`)
+- **`skeleton`** `boolean` (default: `false`)
+- **`type`** `string` (default: `"multiple"`)
 
 #### Events
 
@@ -3558,51 +4116,41 @@ Import: `import { Accordion } from 'carbon-components-svelte'`
 | on:mouseleave | forwarded | - | - |
 | on:mouseover | forwarded | - | - |
 
-This component forwards additional props to the underlying component via `$$restProps`.
+This component forwards additional props to ul via `$$restProps`.
 
 #### Example
 
 ```svelte
-<script>
+<script lang="ts">
   import { Accordion, AccordionItem } from 'carbon-components-svelte'
 
-  let open = [true, false, false]
-  
-  function handleToggle(index) {
-    // Create a new array to ensure reactivity
-    const newOpen = [...open]
-    newOpen[index] = !newOpen[index]
-    open = newOpen
-  }
+  const open = [true, false, false]
 </script>
 
 <Accordion>
-  <AccordionItem 
-    title="Section 1" 
-    bind:open={open[0]} 
-    on:toggle={() => handleToggle(0)}
+  <AccordionItem
+    title="Section 1"
+    bind:open={open[0]}
   >
     <p>This is the content for section 1. The accordion allows users to expand and collapse sections of content as needed.</p>
   </AccordionItem>
-  
-  <AccordionItem 
-    title="Section 2" 
-    bind:open={open[1]} 
-    on:toggle={() => handleToggle(1)}
+
+  <AccordionItem
+    title="Section 2"
+    bind:open={open[1]}
   >
     <p>This is the content for section 2. Accordions are useful for organizing and presenting information in a compact format.</p>
   </AccordionItem>
-  
-  <AccordionItem 
-    title="Section 3" 
-    bind:open={open[2]} 
-    on:toggle={() => handleToggle(2)}
+
+  <AccordionItem
+    title="Section 3"
+    bind:open={open[2]}
   >
     <p>This is the content for section 3. You can customize the appearance and behavior of accordion items as needed.</p>
   </AccordionItem>
 </Accordion>
 
-<p>Currently open sections: {open.map((isOpen, i) => isOpen ? `Section ${i+1}` : '').filter(Boolean).join(', ') || 'None'}</p>
+<p>Currently open sections: {open.map((isOpen, i) => isOpen ? `Section ${i + 1}` : '').filter(Boolean).join(', ') || 'None'}</p>
 ```
 
 ### Button
@@ -3613,43 +4161,38 @@ Import: `import { Button } from 'carbon-components-svelte'`
 
 #### Props
 
-- **`kind`** `"primary" | "secondary" | "tertiary" | "ghost" | "danger" | "danger-tertiary" | "danger-ghost"` (default: `"primary"`) - Specify the kind of button.
-- **`size`** `"default" | "field" | "small" | "lg" | "xl"` (default: `"default"`) - Specify the size of button. When the `badge` slot is used, size is set to `lg` per Carbon design guidelines.
-- **`expressive`** `boolean` (default: `false`) - Set to `true` to use Carbon's expressive typesetting
-- **`isSelected`** `boolean` (default: `false`) - Set to `true` to enable the selected state for an icon-only, ghost button.
-- **`icon`** `Icon` (default: `undefined`) - Specify the icon to render. Alternatively, use the named slot "icon".
-
-  ```svelte
-  <Button>
-    <Icon slot="icon" size={20} />
-  </Button>
-  ```
-- **`iconDescription`** `string` (default: `undefined`) - Specify the ARIA label for the button icon. On an icon-only button, this also drives Carbon's tooltip. If omitted, the icon-only button renders without a tooltip; supply your own `aria-label` or `aria-labelledby` for accessibility in that case.
-- **`tooltipAlignment`** `"start" | "center" | "end"` (default: `"center"`) - Set the alignment of the tooltip relative to the icon. Only applies to icon-only buttons.
-- **`tooltipPosition`** `"top" | "right" | "bottom" | "left"` (default: `"bottom"`) - Set the position of the tooltip relative to the icon.
-- **`hideTooltip`** `boolean` (default: `false`) - Set to `true` to hide the tooltip while maintaining accessibility. Only applies to icon-only buttons. When `true`, the tooltip is visually hidden but the `iconDescription` remains accessible to screen readers.
-- **`as`** `boolean` (default: `false`) - Set to `true` to render a custom HTML element. Props are destructured as `props` in the default slot.
-
-  ```svelte
-  <Button let:props>
-    <div {...props}>Custom Element</div>
-  </Button>
-  ```
-- **`skeleton`** `boolean` (default: `false`) - Set to `true` to display the skeleton state
-- **`disabled`** `boolean` (default: `false`) - Set to `true` to disable the button
-- **`href`** `string` (default: `undefined`) - Set the `href` to use an anchor link.
-- **`tabindex`** `number | string | undefined` (default: `"0"`) - Specify the tabindex
-- **`type`** `string` (default: `"button"`) - Specify the `type` attribute for the button element
-- **`ref`** `null | HTMLAnchorElement | HTMLButtonElement` (default: `null`) - Obtain a reference to the HTML element. Bindable (readonly).
-- **`portalTooltip`** `boolean | undefined` (default: `undefined`) - Set to `true` to render the icon-only tooltip in a portal, preventing it from being clipped by `overflow: hidden` containers and enabling auto-flipping when the preferred direction lacks space. By default, the tooltip is portalled when inside a `Modal`.
+- **`kind`** `string` (default: `"primary"`)
+- **`size`** (default: `undefined`)
+- **`expressive`** `boolean` (default: `false`)
+- **`isSelected`** (default: `undefined`)
+- **`iconOnly`** (default: `undefined`)
+- **`fullWidth`** `boolean` (default: `false`)
+- **`icon`** (default: `undefined`)
+- **`iconDescription`** (default: `undefined`)
+- **`shortcut`** `string` (default: empty string)
+- **`tooltipAlign`** (default: `undefined`)
+- **`tooltipAlignment`** `string` (default: `"center"`)
+- **`tooltipPosition`** `string` (default: `"bottom"`)
+- **`hideTooltip`** `boolean` (default: `false`)
+- **`as`** `boolean` (default: `false`)
+- **`skeleton`** `boolean` (default: `false`)
+- **`disabled`** `boolean` (default: `false`)
+- **`href`** (default: `undefined`)
+- **`tabindex`** `string` (default: `"0"`)
+- **`type`** `string` (default: `"button"`)
+- **`ref`** `null | HTMLAnchorElement | HTMLButtonElement` (default: `null`)
+- **`portalTooltip`** (default: `undefined`)
+- **`loading`** `boolean` (default: `false`)
+- **`loadingDescription`** (default: `undefined`)
+- **`loadingDelay`** `number` (default: `0`)
 
 #### Slots
 
 | Slot | Slot Props | Description |
 |------|------------|-------------|
-| default | `{ props: { role: "button"; type?: string; tabindex: any; disabled: boolean; href?: string; class: string; [key: string]: any } }` | - |
-| badge | - | Compose a `BadgeIndicator` overlaid on an icon-only button. Size is set to `lg` automatically. |
-| icon | `{ style: undefined \| string }` | - |
+| default | `{ props: any }` | - |
+| badge | - | - |
+| icon | `{ style: any } & Record<string, any>` | - |
 
 #### Events
 
@@ -3662,8 +4205,9 @@ Import: `import { Button } from 'carbon-components-svelte'`
 | on:mouseenter | forwarded | - | - |
 | on:mouseleave | forwarded | - | - |
 | on:mouseover | forwarded | - | - |
+| on:shortcut | dispatched | - | - |
 
-This component forwards additional props to button | a | div via `$$restProps`.
+This component forwards additional props to a via `$$restProps`.
 
 #### Example
 
@@ -3710,7 +4254,8 @@ Import: `import { ButtonSet } from 'carbon-components-svelte'`
 
 #### Props
 
-- **`stacked`** `boolean` (default: `false`) - Set to `true` to stack the buttons vertically
+- **`stacked`** `boolean` (default: `false`)
+- **`ref`** `null | HTMLDivElement` (default: `null`)
 
 This component forwards additional props to div via `$$restProps`.
 
@@ -3735,11 +4280,15 @@ Import: `import { ClickableTile } from 'carbon-components-svelte'`
 
 #### Props
 
-- **`clicked`** `boolean` (default: `false`) - Set to `true` to click the tile. Bindable (readonly).
-- **`light`** `boolean` (default: `false`) - Set to `true` to enable the light variant
-- **`disabled`** `boolean` (default: `false`) - Set to `true` to disable the tile
-- **`href`** `string` (default: `undefined`) - Set the `href`.
-- **`ref`** (default: `null`) - Obtain a reference to the underlying anchor HTML element. Bindable (readonly).
+- **`clicked`** `boolean` (default: `false`)
+- **`size`** (default: `undefined`)
+- **`disabled`** `boolean` (default: `false`)
+- **`fullHeight`** `boolean` (default: `false`)
+- **`noPadding`** `boolean` (default: `false`)
+- **`rounded`** `boolean` (default: `false`)
+- **`icon`** (default: `undefined`)
+- **`href`** (default: `undefined`)
+- **`ref`** `null | HTMLAnchorElement` (default: `null`)
 
 #### Events
 
@@ -3754,7 +4303,7 @@ Import: `import { ClickableTile } from 'carbon-components-svelte'`
 | on:mouseleave | forwarded | - | - |
 | on:mouseover | forwarded | - | - |
 
-This component forwards additional props to a | p via `$$restProps`.
+This component forwards additional props to a via `$$restProps`.
 
 #### Example
 
@@ -3770,7 +4319,7 @@ This component forwards additional props to a | p via `$$restProps`.
 
 <ClickableTile
   href="/"
-  on:click={(e) => {
+  on:click={e => {
     e.preventDefault()
     // custom behavior
   }}
@@ -3787,11 +4336,14 @@ Import: `import { ContentSwitcher } from 'carbon-components-svelte'`
 
 #### Props
 
-- **`selectedIndex`** `number` (default: `0`) - Set the selected index of the switch item. Bindable (writable).
-- **`size`** `"sm" | "xl"` (default: `undefined`) - Specify the size of the content switcher.
-- **`selectionMode`** `"automatic" | "manual"` (default: `"automatic"`) - Choose whether or not to automatically change selection on focus when using arrow keys. Defaults to "automatic".
-- **`lowContrast`** `boolean` (default: `false`) - Set to `true` to use the low contrast variant
-- **`ref`** `null | HTMLDivElement` (default: `null`) - Obtain a reference to the tablist HTML element. Bindable (readonly).
+- **`selectedIndex`** `number` (default: `0`)
+- **`selectedId`** (default: `undefined`)
+- **`size`** (default: `undefined`)
+- **`selectionMode`** `string` (default: `"automatic"`)
+- **`lowContrast`** `boolean` (default: `false`)
+- **`autoWidth`** `boolean` (default: `false`)
+- **`iconOnly`** `boolean` (default: `false`)
+- **`ref`** `null | HTMLDivElement` (default: `null`)
 
 #### Events
 
@@ -3828,28 +4380,28 @@ Import: `import { ContextMenu } from 'carbon-components-svelte'`
 
 #### Props
 
-- **`target`** `null | ReadonlyArray<null | HTMLElement>` (default: `null`) - Specify an element or list of elements to trigger the context menu. If no element is specified, the context menu applies to the entire window.
-- **`open`** `boolean` (default: `false`) - Set to `true` to open the menu. Either `x` and `y` must be greater than zero. Bindable (writable).
-- **`x`** `number` (default: `0`) - Specify the horizontal offset of the menu position. Bindable (writable).
-- **`y`** `number` (default: `0`) - Specify the vertical offset of the menu position. Bindable (writable).
-- **`ref`** `null | HTMLUListElement` (default: `null`) - Obtain a reference to the unordered list HTML element. Bindable (readonly).
-- **`labelText`** `string | undefined` (default: `undefined`) - Accessible name for the menu. Prefer setting this (or `aria-label`) when the menu is opened from the window (`target` unset), where there is no visible trigger for `aria-labelledby`.
+- **`target`** (default: `null`)
+- **`open`** `boolean` (default: `false`)
+- **`x`** `number` (default: `0`)
+- **`y`** `number` (default: `0`)
+- **`ref`** `null | HTMLUListElement` (default: `null`)
+- **`labelText`** (default: `undefined`)
 
 #### Events
 
 | Event | Type | Detail | Description |
 |-------|------|--------|-------------|
 | on:click | forwarded | - | - |
-| on:close | dispatched | `{   trigger: "escape-key" \| "outside-click" \| "select"; }` | - |
+| on:close | dispatched | `{ trigger: any; }` | - |
 | on:keydown | forwarded | - | - |
-| on:open | dispatched | `HTMLElement` | - |
+| on:open | dispatched | - | - |
 
 This component forwards additional props to ul via `$$restProps`.
 
 #### Example
 
 ```svelte
-<script>
+<script lang="ts">
   import {
     ContextMenu,
     ContextMenuDivider,
@@ -3859,10 +4411,10 @@ This component forwards additional props to ul via `$$restProps`.
   import CopyFile from 'carbon-icons-svelte/lib/CopyFile.svelte'
   import Cut from 'carbon-icons-svelte/lib/Cut.svelte'
 
-  let target
+  let target: HTMLElement | null = null
 </script>
 
-<ContextMenu {target} on:open={(e) => { console.log(e.detail) }}>
+<ContextMenu target={[target]} on:open={e => { console.log(e.detail) }}>
   <ContextMenuOption
     indented
     labelText="Copy"
@@ -3899,11 +4451,11 @@ This component forwards additional props to ul via `$$restProps`.
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--cds-text-02);
+    color: var(--cds-text-secondary);
   }
 
   p {
-    outline: 1px solid var(--cds-interactive-01);
+    outline: 1px solid var(--cds-background-brand);
   }
 </style>
 ```
@@ -3916,18 +4468,20 @@ Import: `import { CopyButton } from 'carbon-components-svelte'`
 
 #### Props
 
-- **`feedback`** `string` (default: `"Copied!"`) - Set the feedback text shown after clicking the button
-- **`feedbackTimeout`** `number` (default: `2000`) - Set the timeout duration (ms) to display feedback text
-- **`feedbackIcon`** `Icon` (default: `undefined`) - Specify an icon to render during the feedback window (for example, after copying). When unset, the copy icon is always shown.
-- **`iconDescription`** `string` (default: `"Copy to clipboard"`) - Set the title and ARIA label for the copy button
-- **`kind`** `"primary" | "ghost"` (default: `"primary"`) - Specify the kind of copy button. Use `"ghost"` to match a `Button` with `kind="ghost"`.
-- **`size`** `"sm" | "md" | "lg" | "xl"` (default: `"md"`) - Specify the size of the copy button. `"md"` keeps Carbon's native 2.5rem square; the other sizes match `Button`.
-- **`text`** `string` (default: `undefined`) - Specify the text to copy.
-- **`copy`** `(text: string) => void | Promise<void>` - Override the default copy behavior (navigator.clipboard.writeText).
-- **`portalTooltip`** `boolean | undefined` (default: `undefined`) - Set how the "Copied!" feedback tooltip is rendered. By default, it is rendered in a portal so it shares the same surface as the hover tooltip (the text swaps in place) and is never clipped by an `overflow: hidden` container. Set to `false` to use Carbon's inline feedback caret instead; a non-default `tooltipPosition`/`tooltipAlignment` still portals because the inline caret only supports the default placement.
-- **`tooltipPosition`** `"top" | "right" | "bottom" | "left"` (default: `"bottom"`) - Set the position of the tooltip relative to the button.
-- **`tooltipAlignment`** `"start" | "center" | "end"` (default: `"center"`) - Set the alignment of the tooltip relative to the button.
-- **`ref`** `null | HTMLButtonElement` (default: `null`) - Obtain a reference to the underlying button element.
+- **`feedback`** `string` (default: `"Copied!"`)
+- **`errorFeedback`** `string` (default: `"Failed to copy"`)
+- **`feedbackTimeout`** (default: `COPY_FEEDBACK_TIMEOUT_MS`)
+- **`feedbackIcon`** (default: `undefined`)
+- **`iconDescription`** `string` (default: `"Copy to clipboard"`)
+- **`kind`** `string` (default: `"primary"`)
+- **`size`** `string` (default: `"md"`)
+- **`text`** (default: `undefined`)
+- **`copy`** (default: `copyText`)
+- **`portalTooltip`** (default: `undefined`)
+- **`tooltipAlign`** (default: `undefined`)
+- **`tooltipPosition`** `string` (default: `"bottom"`)
+- **`tooltipAlignment`** `string` (default: `"center"`)
+- **`ref`** `null | HTMLButtonElement` (default: `null`)
 
 #### Events
 
@@ -3937,7 +4491,7 @@ Import: `import { CopyButton } from 'carbon-components-svelte'`
 | on:blur | forwarded | - | - |
 | on:click | forwarded | - | - |
 | on:copy | dispatched | - | - |
-| on:copy:error | dispatched | - | - |
+| on:copy:error | dispatched | `{ error: any; }` | - |
 | on:focus | forwarded | - | - |
 | on:mouseenter | forwarded | - | - |
 | on:mouseleave | forwarded | - | - |
@@ -3985,7 +4539,7 @@ pass the imported component itself, not an element: `icon: Launch`, not `icon: <
 
 ### InlineNotification
 
-> Notification that appears inline.
+> A message shown in the page, next to the content it is about.
 
 #### Guidance
 
@@ -3995,39 +4549,82 @@ Import: `import { InlineNotification } from 'carbon-components-svelte'`
 
 #### Props
 
-- **`kind`** `"error" | "info" | "info-square" | "success" | "warning" | "warning-alt"` (default: `"error"`) - Specify the kind of notification.
-- **`lowContrast`** `boolean` (default: `false`) - Set to `true` to use the low contrast variant
-- **`timeout`** `number` (default: `0`) - Set the timeout duration (ms) to hide the notification after opening it
-- **`role`** `"alert" | "log" | "status"` (default: `"alert"`) - Specify the ARIA `role` for the notification container.
-- **`title`** `string` (default: empty string) - Specify the title text
-- **`subtitle`** `string` (default: empty string) - Specify the subtitle text
-- **`hideCloseButton`** `boolean` (default: `false`) - Set to `true` to hide the close button
-- **`closeButtonDescription`** `string` (default: `"Close notification"`) - Specify the ARIA label for the close button
-- **`open`** `boolean` (default: `true`) - Set to `true` to show the notification, `false` to hide it. Bindable (writable).
+- **`kind`** `string` (default: `"error"`)
+- **`lowContrast`** `boolean` (default: `false`)
+- **`timeout`** `number` (default: `0`)
+- **`pauseOnHover`** `boolean` (default: `false`)
+- **`role`** `string` (default: `"status"`)
+- **`actionable`** `boolean` (default: `false`)
+- **`focusOnOpen`** `boolean` (default: `true`)
+- **`closeOnEscape`** `boolean` (default: `true`)
+- **`title`** `string` (default: empty string)
+- **`subtitle`** `string` (default: empty string)
+- **`hideCloseButton`** `boolean` (default: `false`)
+- **`closeButtonDescription`** `string` (default: `"Close notification"`)
+- **`statusIconDescription`** (default: `undefined`)
+- **`fullWidth`** `boolean` (default: `false`)
+- **`open`** `boolean` (default: `true`)
+- **`id`** (default: `undefined`)
 
 #### Events
 
 | Event | Type | Detail | Description |
 |-------|------|--------|-------------|
 | on:click | forwarded | - | - |
-| on:close | dispatched | `{   timeout: boolean; }` | - |
 | on:mouseenter | forwarded | - | - |
 | on:mouseleave | forwarded | - | - |
 | on:mouseover | forwarded | - | - |
-
-This component forwards additional props to div via `$$restProps`.
 
 #### Example
 
 ```svelte
 <script>
-  import { InlineNotification } from "carbon-components-svelte";
+  import { InlineNotification } from 'carbon-components-svelte'
 </script>
 
 <InlineNotification
   title="Error:"
   subtitle="An internal server error occurred."
 />
+```
+
+### Layer
+
+> A container that puts the fields and tiles inside it on the next surface, so they stand out from the surface below.
+
+Import: `import { Layer } from 'carbon-components-svelte'`
+
+#### Props
+
+- **`level`** (default: `undefined`)
+- **`withBackground`** `boolean` (default: `false`)
+- **`tag`** `string` (default: `"div"`)
+
+#### Slots
+
+| Slot | Slot Props | Description |
+|------|------------|-------------|
+| default | `{ level: any }` | - |
+
+This component forwards additional props to svelte:element via `$$restProps`.
+
+#### Example
+
+```svelte
+<script lang="ts">
+  import { Layer } from 'carbon-components-svelte'
+  import { Form } from '@txstate-mws/carbon-svelte'
+  import { FieldTextInput } from '@txstate-mws/carbon-svelte'
+</script>
+
+<Form>
+  <div class="flow">
+    <FieldTextInput path="onPage" labelText="On the page" />
+    <Layer withBackground class="p-6">
+      <FieldTextInput path="onLayer" labelText="On a layer" />
+    </Layer>
+  </div>
+</Form>
 ```
 
 ### Loading
@@ -4038,29 +4635,37 @@ Import: `import { Loading } from 'carbon-components-svelte'`
 
 #### Props
 
-- **`size`** `"xs" | "sm" | "lg"` (default: `undefined`) - Set the size of the modal.
-- **`open`** `boolean` (default: `false`) - Set to `true` to open the modal. Bindable (writable).
-- **`danger`** `boolean` (default: `false`) - Set to `true` to use the danger variant
-- **`alert`** `boolean` (default: `false`) - Set to `true` to enable alert mode
-- **`passiveModal`** `boolean` (default: `false`) - Set to `true` to use the passive variant
-- **`fullWidth`** `boolean` (default: `false`) - Set to `true` to remove the modal body padding so content spans edge to edge
-- **`modalHeading`** `string` (default: `undefined`) - Specify the modal heading.
-- **`modalLabel`** `string` (default: `undefined`) - Specify the modal label.
-- **`modalAriaLabel`** `string` (default: `undefined`) - Specify the ARIA label for the modal.
-- **`iconDescription`** `string` (default: `"Close the modal"`) - Specify the ARIA label for the close icon
-- **`hasForm`** `boolean` (default: `false`) - Set to `true` if the modal contains form elements
-- **`formId`** `string` (default: `undefined`) - Specify the ID of a form element to associate with the primary button. This enables the primary button to submit the form from outside the form element.
-- **`hasScrollingContent`** `boolean` (default: `false`) - Set to `true` if the modal contains scrolling content
-- **`primaryButtonText`** `string` (default: empty string) - Specify the primary button text
-- **`primaryButtonDisabled`** `boolean` (default: `false`) - Set to `true` to disable the primary button
-- **`primaryButtonIcon`** `Icon` (default: `undefined`) - Specify the primary button icon.
-- **`shouldSubmitOnEnter`** `boolean` (default: `true`) - Set to `true` for the "submit" and "click:button--primary" events to be dispatched when pressing "Enter".
-- **`secondaryButtonText`** `string` (default: empty string) - Specify the secondary button text
-- **`secondaryButtons`** `[{ text: string; }, { text: string; }]` (default: `[]`) - 2-tuple prop to render two secondary buttons for a 3 button modal. Supersedes `secondaryButtonText`.
-- **`selectorPrimaryFocus`** `string` (default: `"[data-modal-primary-focus]"`) - Specify a selector to be focused when opening the modal
-- **`preventCloseOnClickOutside`** `boolean` (default: `false`) - Set to `true` to prevent the modal from closing when clicking outside
-- **`id`** `string` (default: ``ccs-${Math.random().toString(36)}``) - Set an id for the top-level element
-- **`ref`** `null | HTMLDivElement` (default: `null`) - Obtain a reference to the top-level HTML element. Bindable (readonly).
+- **`size`** (default: `undefined`)
+- **`open`** `boolean` (default: `false`)
+- **`danger`** `boolean` (default: `false`)
+- **`alert`** `boolean` (default: `false`)
+- **`passiveModal`** `boolean` (default: `false`)
+- **`fullWidth`** `boolean` (default: `false`)
+- **`modalHeading`** (default: `undefined`)
+- **`modalLabel`** (default: `undefined`)
+- **`modalAriaLabel`** (default: `undefined`)
+- **`iconDescription`** `string` (default: `"Close the modal"`)
+- **`hasForm`** `boolean` (default: `false`)
+- **`formId`** (default: `undefined`)
+- **`hasScrollingContent`** `boolean` (default: `false`)
+- **`primaryButtonText`** `string` (default: empty string)
+- **`primaryButtonDisabled`** `boolean` (default: `false`)
+- **`primaryButtonLoading`** `boolean` (default: `false`)
+- **`loadingStatus`** `string` (default: `"inactive"`)
+- **`primaryButtonLoadingDescription`** `string` (default: `"Loading"`)
+- **`primaryButtonLoadingIconDescription`** (default: `undefined`)
+- **`primaryButtonIcon`** (default: `undefined`)
+- **`shouldSubmitOnEnter`** `boolean` (default: `true`)
+- **`secondaryButtonText`** `string` (default: empty string)
+- **`secondaryButtonLoading`** `boolean` (default: `false`)
+- **`secondaryButtonLoadingDescription`** `string` (default: `"Loading"`)
+- **`secondaryButtons`** `any[]` (default: `[]`)
+- **`selectorPrimaryFocus`** `string` (default: `"[data-modal-primary-focus]"`)
+- **`preventCloseOnClickOutside`** (default: `undefined`)
+- **`hideCloseButton`** `boolean` (default: `false`)
+- **`lazy`** `boolean` (default: `false`)
+- **`id`** (default: `uniqueId()`)
+- **`ref`** `null | HTMLDivElement` (default: `null`)
 
 #### Events
 
@@ -4068,17 +4673,14 @@ Import: `import { Loading } from 'carbon-components-svelte'`
 |-------|------|--------|-------------|
 | on:click | forwarded | - | - |
 | on:click:button--primary | dispatched | - | - |
-| on:click:button--secondary | dispatched | `{   text: string; }` | - |
-| on:close | dispatched | `{   trigger: "escape-key" \| "outside-click" \| "close-button" \| "programmatic"; }` | - |
+| on:click:button--secondary | dispatched | `{ text: any; }` | - |
 | on:keydown | forwarded | - | - |
+| on:loading:success | dispatched | - | - |
 | on:mouseenter | forwarded | - | - |
 | on:mouseleave | forwarded | - | - |
 | on:mouseover | forwarded | - | - |
-| on:open | dispatched | - | - |
 | on:submit | dispatched | - | - |
-| on:transitionend | dispatched | `{   open: boolean; }` | - |
-
-This component forwards additional props to div via `$$restProps`.
+| on:transitionend | dispatched | `{ open: boolean; }` | - |
 
 #### Example
 
@@ -4099,29 +4701,37 @@ Import: `import { Modal } from 'carbon-components-svelte'`
 
 #### Props
 
-- **`size`** `"xs" | "sm" | "lg"` (default: `undefined`) - Set the size of the modal.
-- **`open`** `boolean` (default: `false`) - Set to `true` to open the modal. Bindable (writable).
-- **`danger`** `boolean` (default: `false`) - Set to `true` to use the danger variant
-- **`alert`** `boolean` (default: `false`) - Set to `true` to enable alert mode
-- **`passiveModal`** `boolean` (default: `false`) - Set to `true` to use the passive variant
-- **`fullWidth`** `boolean` (default: `false`) - Set to `true` to remove the modal body padding so content spans edge to edge
-- **`modalHeading`** `string` (default: `undefined`) - Specify the modal heading.
-- **`modalLabel`** `string` (default: `undefined`) - Specify the modal label.
-- **`modalAriaLabel`** `string` (default: `undefined`) - Specify the ARIA label for the modal.
-- **`iconDescription`** `string` (default: `"Close the modal"`) - Specify the ARIA label for the close icon
-- **`hasForm`** `boolean` (default: `false`) - Set to `true` if the modal contains form elements
-- **`formId`** `string` (default: `undefined`) - Specify the ID of a form element to associate with the primary button. This enables the primary button to submit the form from outside the form element.
-- **`hasScrollingContent`** `boolean` (default: `false`) - Set to `true` if the modal contains scrolling content
-- **`primaryButtonText`** `string` (default: empty string) - Specify the primary button text
-- **`primaryButtonDisabled`** `boolean` (default: `false`) - Set to `true` to disable the primary button
-- **`primaryButtonIcon`** `Icon` (default: `undefined`) - Specify the primary button icon.
-- **`shouldSubmitOnEnter`** `boolean` (default: `true`) - Set to `true` for the "submit" and "click:button--primary" events to be dispatched when pressing "Enter".
-- **`secondaryButtonText`** `string` (default: empty string) - Specify the secondary button text
-- **`secondaryButtons`** `[{ text: string; }, { text: string; }]` (default: `[]`) - 2-tuple prop to render two secondary buttons for a 3 button modal. Supersedes `secondaryButtonText`.
-- **`selectorPrimaryFocus`** `string` (default: `"[data-modal-primary-focus]"`) - Specify a selector to be focused when opening the modal
-- **`preventCloseOnClickOutside`** `boolean` (default: `false`) - Set to `true` to prevent the modal from closing when clicking outside
-- **`id`** `string` (default: ``ccs-${Math.random().toString(36)}``) - Set an id for the top-level element
-- **`ref`** `null | HTMLDivElement` (default: `null`) - Obtain a reference to the top-level HTML element. Bindable (readonly).
+- **`size`** (default: `undefined`)
+- **`open`** `boolean` (default: `false`)
+- **`danger`** `boolean` (default: `false`)
+- **`alert`** `boolean` (default: `false`)
+- **`passiveModal`** `boolean` (default: `false`)
+- **`fullWidth`** `boolean` (default: `false`)
+- **`modalHeading`** (default: `undefined`)
+- **`modalLabel`** (default: `undefined`)
+- **`modalAriaLabel`** (default: `undefined`)
+- **`iconDescription`** `string` (default: `"Close the modal"`)
+- **`hasForm`** `boolean` (default: `false`)
+- **`formId`** (default: `undefined`)
+- **`hasScrollingContent`** `boolean` (default: `false`)
+- **`primaryButtonText`** `string` (default: empty string)
+- **`primaryButtonDisabled`** `boolean` (default: `false`)
+- **`primaryButtonLoading`** `boolean` (default: `false`)
+- **`loadingStatus`** `string` (default: `"inactive"`)
+- **`primaryButtonLoadingDescription`** `string` (default: `"Loading"`)
+- **`primaryButtonLoadingIconDescription`** (default: `undefined`)
+- **`primaryButtonIcon`** (default: `undefined`)
+- **`shouldSubmitOnEnter`** `boolean` (default: `true`)
+- **`secondaryButtonText`** `string` (default: empty string)
+- **`secondaryButtonLoading`** `boolean` (default: `false`)
+- **`secondaryButtonLoadingDescription`** `string` (default: `"Loading"`)
+- **`secondaryButtons`** `any[]` (default: `[]`)
+- **`selectorPrimaryFocus`** `string` (default: `"[data-modal-primary-focus]"`)
+- **`preventCloseOnClickOutside`** (default: `undefined`)
+- **`hideCloseButton`** `boolean` (default: `false`)
+- **`lazy`** `boolean` (default: `false`)
+- **`id`** (default: `uniqueId()`)
+- **`ref`** `null | HTMLDivElement` (default: `null`)
 
 #### Events
 
@@ -4129,17 +4739,14 @@ Import: `import { Modal } from 'carbon-components-svelte'`
 |-------|------|--------|-------------|
 | on:click | forwarded | - | - |
 | on:click:button--primary | dispatched | - | - |
-| on:click:button--secondary | dispatched | `{   text: string; }` | - |
-| on:close | dispatched | `{   trigger: "escape-key" \| "outside-click" \| "close-button" \| "programmatic"; }` | - |
+| on:click:button--secondary | dispatched | `{ text: any; }` | - |
 | on:keydown | forwarded | - | - |
+| on:loading:success | dispatched | - | - |
 | on:mouseenter | forwarded | - | - |
 | on:mouseleave | forwarded | - | - |
 | on:mouseover | forwarded | - | - |
-| on:open | dispatched | - | - |
 | on:submit | dispatched | - | - |
-| on:transitionend | dispatched | `{   open: boolean; }` | - |
-
-This component forwards additional props to div via `$$restProps`.
+| on:transitionend | dispatched | `{ open: boolean; }` | - |
 
 #### Example
 
@@ -4183,27 +4790,30 @@ Import: `import { OverflowMenu } from 'carbon-components-svelte'`
 
 #### Props
 
-- **`size`** `"xs" | "sm" | "xl"` (default: `undefined`) - Specify the size of the overflow menu.
-- **`direction`** `"top" | "bottom"` (default: `"bottom"`) - Specify the direction of the overflow menu relative to the button.
-- **`open`** `boolean` (default: `false`) - Set to `true` to open the menu. Bindable (writable).
-- **`light`** `boolean` (default: `false`) - Set to `true` to enable the light variant
-- **`disabled`** `boolean` (default: `false`) - Set to `true` to disable the trigger button
-- **`flipped`** `boolean` (default: `false`) - Set to `true` to flip the menu relative to the button
-- **`menuOptionsClass`** `string` (default: `undefined`) - Specify the menu options class.
-- **`icon`** `Icon` (default: `OverflowMenuVertical`) - Specify the icon to render. Bindable (writable).
-- **`iconClass`** `string` (default: `undefined`) - Specify the icon class.
-- **`iconDescription`** `string` (default: `"Open and close list of options"`) - Specify the ARIA label for the icon
-- **`id`** `string` (default: ``ccs-${Math.random().toString(36)}``) - Set an id for the button element
-- **`buttonRef`** `null | HTMLButtonElement` (default: `null`) - Obtain a reference to the trigger button element. Bindable (readonly).
-- **`menuRef`** `null | HTMLUListElement` (default: `null`) - Obtain a reference to the overflow menu element. Bindable (readonly).
-- **`portalMenu`** `boolean | undefined` (default: `undefined`) - Set to `true` to render the menu in a portal, allowing it to escape containers with `overflow: hidden`. When inside a Modal, defaults to `true` unless explicitly set to `false`.
+- **`size`** (default: `undefined`)
+- **`direction`** `string` (default: `"bottom"`)
+- **`open`** `boolean` (default: `false`)
+- **`disabled`** `boolean` (default: `false`)
+- **`flipped`** `boolean` (default: `false`)
+- **`maxHeight`** (default: `undefined`)
+- **`menuOptionsClass`** (default: `undefined`)
+- **`icon`** (default: `OverflowMenuVertical`)
+- **`iconClass`** (default: `undefined`)
+- **`iconDescription`** `string` (default: `"Options"`)
+- **`tooltipAlign`** (default: `undefined`)
+- **`tooltipPosition`** `string` (default: `"top"`)
+- **`tooltipAlignment`** `string` (default: `"center"`)
+- **`id`** (default: `uniqueId()`)
+- **`buttonRef`** `null | HTMLButtonElement` (default: `null`)
+- **`menuRef`** `null | HTMLUListElement` (default: `null`)
+- **`portalMenu`** (default: `undefined`)
 
 #### Events
 
 | Event | Type | Detail | Description |
 |-------|------|--------|-------------|
 | on:click | forwarded | - | - |
-| on:close | dispatched | `{   trigger: "escape-key" \| "outside-click" \| "toggle" \| "item-select";   /** only present when an item is selected */   index?: number;   /** only present when an item is selected */   text?: string; }` | - |
+| on:close | dispatched | `{ trigger: string; index: any; text: any; }` | - |
 | on:keydown | forwarded | - | - |
 | on:mouseenter | forwarded | - | - |
 | on:mouseleave | forwarded | - | - |
@@ -4236,18 +4846,19 @@ Import: `import { StructuredList } from 'carbon-components-svelte'`
 
 #### Props
 
-- **`selected`** `Value | Value[] | undefined` (default: `undefined`) - Specify the selected structured list row value. When `multiple` is `true`, this is an array of selected values. Bindable (writable).
-- **`condensed`** `boolean` (default: `false`) - Set to `true` to use the condensed variant
-- **`flush`** `boolean` (default: `false`) - Set to `true` to flush the list
-- **`selection`** `boolean` (default: `false`) - Set to `true` to use the selection variant
-- **`multiple`** `boolean` (default: `false`) - Set to `true` to allow selecting multiple rows
-- **`icon`** `Icon` (default: `CheckmarkFilled`) - Specify the icon rendered in the selection column of selectable rows. Only used when `selection` is `true`. The icon is decorative; selection state is conveyed by each row's `aria-checked`.
+- **`selected`** (default: `undefined`)
+- **`condensed`** `boolean` (default: `false`)
+- **`flush`** `boolean` (default: `false`)
+- **`selection`** `boolean` (default: `false`)
+- **`multiple`** `boolean` (default: `false`)
+- **`name`** (default: `undefined`)
+- **`icon`** (default: `CheckmarkFilled`)
 
 #### Events
 
 | Event | Type | Detail | Description |
 |-------|------|--------|-------------|
-| on:change | dispatched | `Value \| Value[]` | - |
+| on:change | dispatched | - | - |
 | on:click | forwarded | - | - |
 | on:mouseenter | forwarded | - | - |
 | on:mouseleave | forwarded | - | - |
@@ -4319,31 +4930,33 @@ Import: `import { Tabs } from 'carbon-components-svelte'`
 
 #### Props
 
-- **`selected`** `number` (default: `0`) - Specify the selected tab index. Bindable (writable).
-- **`type`** `"default" | "container"` (default: `"default"`) - Specify the type of tabs.
-- **`autoWidth`** `boolean` (default: `false`) - Set to `true` for tabs to have an auto-width
-- **`dismissible`** `boolean` (default: `false`) - Set to `true` to render a dismiss button for each tab
-- **`fullWidth`** `boolean` (default: `false`) - Set to `true` for tabs to span the full width of the container
-- **`iconOnly`** `boolean` (default: `false`) - Set to `true` to render icon-only tabs. Each `Tab` displays only its `icon`; the `label` is used as the accessible name and the tooltip shown on hover and focus.
-- **`iconSize`** `"default" | "lg"` (default: `"default"`) - Specify the icon size for icon-only tabs. `"lg"` uses the large scale (48px tabs with a 20px icon); the default scale is 40px tabs with a 16px icon. Only applies when `iconOnly` is `true`.
+- **`selected`** `number` (default: `0`)
+- **`selectedId`** (default: `undefined`)
+- **`activation`** `string` (default: `"automatic"`)
+- **`type`** `string` (default: `"default"`)
+- **`navigation`** `boolean` (default: `false`)
+- **`dismissible`** `boolean` (default: `false`)
+- **`dismissText`** `(label: any) => any` (default: `(label) => label ? `Dismiss ${label}` : "Dismiss tab"`)
+- **`fullWidth`** `boolean` (default: `false`)
+- **`iconOnly`** `boolean` (default: `false`)
+- **`iconSize`** `string` (default: `"default"`)
+- **`size`** (default: `undefined`)
 
 #### Events
 
 | Event | Type | Detail | Description |
 |-------|------|--------|-------------|
 | on:change | dispatched | `number` | - |
-| on:dismiss | dispatched | `{ id: string; label: string; disabled: boolean; hasSecondaryLabel: boolean; index: number }` | - |
-
-This component forwards additional props to div via `$$restProps`.
+| on:dismiss | dispatched | - | - |
 
 #### Example
 
 ```svelte
 <script>
-  import { Tabs, Tab, TabContent } from "carbon-components-svelte"
+  import { Tabs, Tab, TabContent } from 'carbon-components-svelte'
 </script>
 
-<Tabs autoWidth={true}>
+<Tabs>
   <Tab label="Tab label 1" />
   <Tab label="Tab label 2" />
   <Tab label="Tab label 3" />
@@ -4363,34 +4976,30 @@ Import: `import { Tooltip } from 'carbon-components-svelte'`
 
 #### Props
 
-- **`align`** `"start" | "center" | "end"` (default: `"center"`) - Set the alignment of the tooltip relative to the icon.
-- **`direction`** `"top" | "right" | "bottom" | "left"` (default: `"bottom"`) - Set the direction of the tooltip relative to the button.
-- **`open`** `boolean` (default: `false`) - Set to `true` to open the tooltip. Bindable (writable).
-- **`hideIcon`** `boolean` (default: `false`) - Set to `true` to hide the tooltip icon.
-- **`icon`** `Icon` (default: `Information`) - Specify the icon to render for the tooltip button. Defaults to `<Information />`.
-- **`iconDescription`** `string` (default: `"Show information"`) - Specify the ARIA label for the tooltip button
-- **`iconName`** `string` (default: empty string) - Specify the icon name attribute
-- **`tabindex`** `number | string | undefined` (default: `"0"`) - Set the button tabindex
-- **`tooltipId`** `string` (default: ``ccs-${Math.random().toString(36)}``) - Set an id for the tooltip.
-- **`triggerId`** `string` (default: ``ccs-${Math.random().toString(36)}``) - Set an id for the tooltip button.
-- **`triggerText`** `string` (default: empty string) - Set the tooltip button text
-- **`enterDelayMs`** `number` (default: `100`) - Specify the duration in milliseconds to delay before displaying the tooltip.
-- **`leaveDelayMs`** `number` (default: `300`) - Specify the duration in milliseconds to delay before hiding the tooltip.
-- **`ref`** `null | HTMLDivElement` (default: `null`) - Obtain a reference to the trigger text HTML element. Bindable (readonly).
-- **`refTooltip`** `null | HTMLDivElement` (default: `null`) - Obtain a reference to the tooltip HTML element. Bindable (readonly).
-- **`refIcon`** `null | HTMLDivElement` (default: `null`) - Obtain a reference to the icon HTML element. Bindable (readonly).
-- **`portalTooltip`** `boolean | undefined` (default: `undefined`) - Set to `true` to render the tooltip in a portal, preventing it from being clipped by `overflow: hidden` containers. By default, the tooltip is portalled when inside a `Modal`.
+- **`align`** `string` (default: `"center"`)
+- **`direction`** `string` (default: `"bottom"`)
+- **`open`** `boolean` (default: `false`)
+- **`hideIcon`** `boolean` (default: `false`)
+- **`icon`** (default: `Information`)
+- **`iconDescription`** `string` (default: `"Show information"`)
+- **`iconName`** `string` (default: empty string)
+- **`tabindex`** `string` (default: `"0"`)
+- **`tooltipId`** (default: `uniqueId()`)
+- **`triggerId`** (default: `uniqueId()`)
+- **`triggerText`** `string` (default: empty string)
+- **`enterDelayMs`** (default: `undefined`)
+- **`leaveDelayMs`** (default: `undefined`)
+- **`ref`** `null | HTMLDivElement` (default: `null`)
+- **`refTooltip`** `null | HTMLDivElement` (default: `null`)
+- **`refIcon`** `null | HTMLDivElement` (default: `null`)
+- **`portalTooltip`** (default: `undefined`)
 
 #### Events
 
 | Event | Type | Detail | Description |
 |-------|------|--------|-------------|
 | on:click | forwarded | - | - |
-| on:close | dispatched | - | - |
 | on:mousedown | forwarded | - | - |
-| on:open | dispatched | - | - |
-
-This component forwards additional props to div via `$$restProps`.
 
 #### Example
 
@@ -4412,30 +5021,27 @@ Import: `import { TooltipDefinition } from 'carbon-components-svelte'`
 
 #### Props
 
-- **`tooltipText`** `string` (default: empty string) - Specify the tooltip text
-- **`open`** `boolean` (default: `false`) - Set to `true` to open the tooltip. Bindable (writable).
-- **`align`** `"start" | "center" | "end"` (default: `"center"`) - Set the alignment of the tooltip relative to the icon.
-- **`direction`** `"top" | "bottom"` (default: `"bottom"`) - Set the direction of the tooltip relative to the icon.
-- **`id`** `string` (default: ``ccs-${Math.random().toString(36)}``) - Set an id for the tooltip div element
-- **`clickToOpen`** `boolean` (default: `false`) - By default, the tooltip is opened on hover or focus. Set to `true` to open the tooltip on click/focus instead of on hover. Unhovering or blurring the tooltip will close it.
-- **`enterDelayMs`** `number` (default: `100`) - Specify the duration in milliseconds to delay before displaying the tooltip.
-- **`leaveDelayMs`** `number` (default: `300`) - Specify the duration in milliseconds to delay before hiding the tooltip.
-- **`ref`** `null | HTMLButtonElement` (default: `null`) - Obtain a reference to the button HTML element. Bindable (readonly).
-- **`portalTooltip`** `boolean | undefined` (default: `undefined`) - Set to `true` to render the tooltip in a portal, preventing it from being clipped by `overflow: hidden` containers. By default, the tooltip is portalled when inside a `Modal`.
+- **`tooltipText`** `string` (default: empty string)
+- **`open`** `boolean` (default: `false`)
+- **`align`** `string` (default: `"center"`)
+- **`direction`** `string` (default: `"bottom"`)
+- **`id`** (default: `uniqueId()`)
+- **`clickToOpen`** `boolean` (default: `false`)
+- **`enterDelayMs`** (default: `undefined`)
+- **`leaveDelayMs`** (default: `undefined`)
+- **`ref`** `null | HTMLButtonElement` (default: `null`)
+- **`portalTooltip`** (default: `undefined`)
 
 #### Events
 
 | Event | Type | Detail | Description |
 |-------|------|--------|-------------|
+| on:blur | forwarded | - | - |
 | on:click | forwarded | - | - |
-| on:close | dispatched | - | - |
 | on:focus | forwarded | - | - |
 | on:mouseenter | forwarded | - | - |
 | on:mouseleave | forwarded | - | - |
 | on:mouseover | forwarded | - | - |
-| on:open | dispatched | - | - |
-
-This component forwards additional props to span via `$$restProps`.
 
 #### Example
 
@@ -4469,7 +5075,12 @@ Shapes referenced by the props above.
  *   all other actions while the onClick Promise is unresolved. Use this when the action is expected
  *   to take more than a few hundred milliseconds.
  * @property {boolean} [disabled] - Whether the action item is disabled.
- * @property {boolean} [forceToOverflow] - If true, the action item will always be placed in the overflow menu,
+ * @property {boolean} [forceToOverflow] - If true, the action item will always be placed in the overflow menu.
+ * @property {boolean} [external] - Force outbound treatment (opens in a new tab, provides
+ *   screen-reader announcement, and the Launch icon by default). When `icon` is set it wins over
+ *   the Launch icon, so outbound-ness is conveyed by the screen-reader announcement alone. When
+ *   omitted, externality is auto-detected by comparing `href` against the current page origin
+ *   (`$page.url`). Set false to force same-tab internal treatment.
  */
 export interface ActionItem {
   label: string
@@ -4479,6 +5090,7 @@ export interface ActionItem {
   showLoading?: boolean
   disabled?: boolean
   forceToOverflow?: boolean
+  external?: boolean
 }
 ```
 
@@ -4494,7 +5106,12 @@ export interface ActionItem {
  *   all other actions while the onClick Promise is unresolved. Use this when the action is expected
  *   to take more than a few hundred milliseconds.
  * @property {boolean} [disabled] - Whether the action item is disabled.
- * @property {boolean} [forceToOverflow] - If true, the action item will always be placed in the overflow menu,
+ * @property {boolean} [forceToOverflow] - If true, the action item will always be placed in the overflow menu.
+ * @property {boolean} [external] - Force outbound treatment (opens in a new tab, provides
+ *   screen-reader announcement, and the Launch icon by default). When `icon` is set it wins over
+ *   the Launch icon, so outbound-ness is conveyed by the screen-reader announcement alone. When
+ *   omitted, externality is auto-detected by comparing `href` against the current page origin
+ *   (`$page.url`). Set false to force same-tab internal treatment.
  */
 export interface ActionItem {
   label: string
@@ -4504,6 +5121,7 @@ export interface ActionItem {
   showLoading?: boolean
   disabled?: boolean
   forceToOverflow?: boolean
+  external?: boolean
 }
 ```
 
@@ -4519,7 +5137,12 @@ export interface ActionItem {
  *   all other actions while the onClick Promise is unresolved. Use this when the action is expected
  *   to take more than a few hundred milliseconds.
  * @property {boolean} [disabled] - Whether the action item is disabled.
- * @property {boolean} [forceToOverflow] - If true, the action item will always be placed in the overflow menu,
+ * @property {boolean} [forceToOverflow] - If true, the action item will always be placed in the overflow menu.
+ * @property {boolean} [external] - Force outbound treatment (opens in a new tab, provides
+ *   screen-reader announcement, and the Launch icon by default). When `icon` is set it wins over
+ *   the Launch icon, so outbound-ness is conveyed by the screen-reader announcement alone. When
+ *   omitted, externality is auto-detected by comparing `href` against the current page origin
+ *   (`$page.url`). Set false to force same-tab internal treatment.
  */
 export interface ActionItem {
   label: string
@@ -4529,6 +5152,7 @@ export interface ActionItem {
   showLoading?: boolean
   disabled?: boolean
   forceToOverflow?: boolean
+  external?: boolean
 }
 ```
 
@@ -4544,7 +5168,12 @@ export interface ActionItem {
  *   all other actions while the onClick Promise is unresolved. Use this when the action is expected
  *   to take more than a few hundred milliseconds.
  * @property {boolean} [disabled] - Whether the action item is disabled.
- * @property {boolean} [forceToOverflow] - If true, the action item will always be placed in the overflow menu,
+ * @property {boolean} [forceToOverflow] - If true, the action item will always be placed in the overflow menu.
+ * @property {boolean} [external] - Force outbound treatment (opens in a new tab, provides
+ *   screen-reader announcement, and the Launch icon by default). When `icon` is set it wins over
+ *   the Launch icon, so outbound-ness is conveyed by the screen-reader announcement alone. When
+ *   omitted, externality is auto-detected by comparing `href` against the current page origin
+ *   (`$page.url`). Set false to force same-tab internal treatment.
  */
 export interface ActionItem {
   label: string
@@ -4554,6 +5183,7 @@ export interface ActionItem {
   showLoading?: boolean
   disabled?: boolean
   forceToOverflow?: boolean
+  external?: boolean
 }
 ```
 
@@ -4569,7 +5199,12 @@ export interface ActionItem {
  *   all other actions while the onClick Promise is unresolved. Use this when the action is expected
  *   to take more than a few hundred milliseconds.
  * @property {boolean} [disabled] - Whether the action item is disabled.
- * @property {boolean} [forceToOverflow] - If true, the action item will always be placed in the overflow menu,
+ * @property {boolean} [forceToOverflow] - If true, the action item will always be placed in the overflow menu.
+ * @property {boolean} [external] - Force outbound treatment (opens in a new tab, provides
+ *   screen-reader announcement, and the Launch icon by default). When `icon` is set it wins over
+ *   the Launch icon, so outbound-ness is conveyed by the screen-reader announcement alone. When
+ *   omitted, externality is auto-detected by comparing `href` against the current page origin
+ *   (`$page.url`). Set false to force same-tab internal treatment.
  */
 export interface ActionItem {
   label: string
@@ -4579,6 +5214,7 @@ export interface ActionItem {
   showLoading?: boolean
   disabled?: boolean
   forceToOverflow?: boolean
+  external?: boolean
 }
 ```
 
@@ -4592,25 +5228,13 @@ export interface ActionItem {
  * @property {string} src - Image source URL
  * @property {string} [alt] - Alt text for accessibility. If omitted, defaults to empty string for decorative images
  * @property {'top' | 'above-tags' | 'below-tags' | 'bottom'} [position='top'] - Where to position the image within the card
- * @property {'object-bottom' | 'object-center' | 'object-left' | 'object-left-bottom' | 'object-left-top' | 'object-right' | 'object-right-bottom' | 'object-right-top' | 'object-top'} [anchor='object-center'] - Tailwind object-position class shorthand for controlling image cropping position.
- * @property {'square' | 'widescreen' | 'standard' | string} [lockedAspect] - Lock image to specific aspect ratio with cropping. Use predefined values ('square'=1:1, 'widescreen'=16:9, 'standard'=4:3) or any custom ratio like '21/9', '3/2', etc. If undefined, image fills container and crops as needed (unlocked)
+ * @property {ImageAnchor} [anchor='object-center'] - Controls image cropping position.
+ * @property {ImageAspect} [lockedAspect] - Lock image to specific aspect ratio with cropping. Use predefined values ('square'=1:1, 'widescreen'=16:9, 'standard'=4:3), any custom ratio string like '21/9', '3/2', or a bare width/height number like 1.7778. If undefined, image fills container and crops as needed (unlocked)
  * @property {string} [height] - Set explicit height for unlocked images only. Ignored when lockedAspect is set. Useful for consistent image heights in CardGrid layouts while maintaining flexible cropping.
  */
-export interface CardImage {
-  src: string
-  alt?: string
+export interface CardImage extends ImageSource {
   position?: 'top' | 'above-tags' | 'below-tags' | 'bottom'
-  anchor?:
-  | 'object-bottom'
-  | 'object-center'
-  | 'object-left'
-  | 'object-left-bottom'
-  | 'object-left-top'
-  | 'object-right'
-  | 'object-right-bottom'
-  | 'object-right-top'
-  | 'object-top'
-  lockedAspect?: 'square' | 'widescreen' | 'standard' | string
+  lockedAspect?: ImageAspect
   height?: string
 }
 ```
@@ -4623,25 +5247,13 @@ export interface CardImage {
  * @property {string} src - Image source URL
  * @property {string} [alt] - Alt text for accessibility. If omitted, defaults to empty string for decorative images
  * @property {'top' | 'above-tags' | 'below-tags' | 'bottom'} [position='top'] - Where to position the image within the card
- * @property {'object-bottom' | 'object-center' | 'object-left' | 'object-left-bottom' | 'object-left-top' | 'object-right' | 'object-right-bottom' | 'object-right-top' | 'object-top'} [anchor='object-center'] - Tailwind object-position class shorthand for controlling image cropping position.
- * @property {'square' | 'widescreen' | 'standard' | string} [lockedAspect] - Lock image to specific aspect ratio with cropping. Use predefined values ('square'=1:1, 'widescreen'=16:9, 'standard'=4:3) or any custom ratio like '21/9', '3/2', etc. If undefined, image fills container and crops as needed (unlocked)
+ * @property {ImageAnchor} [anchor='object-center'] - Controls image cropping position.
+ * @property {ImageAspect} [lockedAspect] - Lock image to specific aspect ratio with cropping. Use predefined values ('square'=1:1, 'widescreen'=16:9, 'standard'=4:3), any custom ratio string like '21/9', '3/2', or a bare width/height number like 1.7778. If undefined, image fills container and crops as needed (unlocked)
  * @property {string} [height] - Set explicit height for unlocked images only. Ignored when lockedAspect is set. Useful for consistent image heights in CardGrid layouts while maintaining flexible cropping.
  */
-export interface CardImage {
-  src: string
-  alt?: string
+export interface CardImage extends ImageSource {
   position?: 'top' | 'above-tags' | 'below-tags' | 'bottom'
-  anchor?:
-  | 'object-bottom'
-  | 'object-center'
-  | 'object-left'
-  | 'object-left-bottom'
-  | 'object-left-top'
-  | 'object-right'
-  | 'object-right-bottom'
-  | 'object-right-top'
-  | 'object-top'
-  lockedAspect?: 'square' | 'widescreen' | 'standard' | string
+  lockedAspect?: ImageAspect
   height?: string
 }
 ```
@@ -4654,25 +5266,13 @@ export interface CardImage {
  * @property {string} src - Image source URL
  * @property {string} [alt] - Alt text for accessibility. If omitted, defaults to empty string for decorative images
  * @property {'top' | 'above-tags' | 'below-tags' | 'bottom'} [position='top'] - Where to position the image within the card
- * @property {'object-bottom' | 'object-center' | 'object-left' | 'object-left-bottom' | 'object-left-top' | 'object-right' | 'object-right-bottom' | 'object-right-top' | 'object-top'} [anchor='object-center'] - Tailwind object-position class shorthand for controlling image cropping position.
- * @property {'square' | 'widescreen' | 'standard' | string} [lockedAspect] - Lock image to specific aspect ratio with cropping. Use predefined values ('square'=1:1, 'widescreen'=16:9, 'standard'=4:3) or any custom ratio like '21/9', '3/2', etc. If undefined, image fills container and crops as needed (unlocked)
+ * @property {ImageAnchor} [anchor='object-center'] - Controls image cropping position.
+ * @property {ImageAspect} [lockedAspect] - Lock image to specific aspect ratio with cropping. Use predefined values ('square'=1:1, 'widescreen'=16:9, 'standard'=4:3), any custom ratio string like '21/9', '3/2', or a bare width/height number like 1.7778. If undefined, image fills container and crops as needed (unlocked)
  * @property {string} [height] - Set explicit height for unlocked images only. Ignored when lockedAspect is set. Useful for consistent image heights in CardGrid layouts while maintaining flexible cropping.
  */
-export interface CardImage {
-  src: string
-  alt?: string
+export interface CardImage extends ImageSource {
   position?: 'top' | 'above-tags' | 'below-tags' | 'bottom'
-  anchor?:
-  | 'object-bottom'
-  | 'object-center'
-  | 'object-left'
-  | 'object-left-bottom'
-  | 'object-left-top'
-  | 'object-right'
-  | 'object-right-bottom'
-  | 'object-right-top'
-  | 'object-top'
-  lockedAspect?: 'square' | 'widescreen' | 'standard' | string
+  lockedAspect?: ImageAspect
   height?: string
 }
 ```
@@ -4742,8 +5342,10 @@ export interface CardSelectItem {
  * @property {(row: T) => TagItem[]} [tags] - Function to render cell content as tags.
  * @property {{ icon: typeof SvelteComponent, label?: string } | ((row: T) => { icon: typeof SvelteComponent, label?: string } | undefined)} [icon] - Icon configuration.
  * @property {(row: T) => undefined | string} [href] - Function to generate cell link URL.
- * @property {(row: T) => undefined | string} [onClick] - Click handler for cell.
+ * @property {(row: T) => void | Promise<void>} [onClick] - Click handler for cell.
  * @property {string | ((row?: T) => undefined | string | string[])} [class] - CSS class(es) for cell.
+ * @property {boolean} [sortable] - Let users sort the list by this column from its header.
+ * @property {string} [sortKey] - The key a sort by this column writes to the URL, when it differs from the column id.
  */
 export interface ColumnDefinition<T> {
   id: string
@@ -4830,8 +5432,8 @@ export interface ColumnDefinition<T> {
    * cell content.
    */
   icon?:
-  | { icon: any, label?: string }
-  | ((row: T) => { icon: any, label?: string } | undefined)
+    | { icon: any, label?: string }
+    | ((row: T) => { icon: any, label?: string } | undefined)
   /**
    * Wrap the entire cell in a link. Works in tandem with one of the four options for specifying cell content.
    * Probably not a good idea to provide this for a cell containing interactive elements.
@@ -4844,7 +5446,7 @@ export interface ColumnDefinition<T> {
    * If you provide both an href and an onClick, the cell will be wrapped with an `a` tag and the onClick be placed on
    * it. The onClick will fire but not necessarily before the navigation begins.
    */
-  onClick?: (row: T) => undefined | string
+  onClick?: (row: T) => void | Promise<void>
 
   /**
    * Optionally add a CSS class to the cell's container. It will not necessarily be a td.
@@ -4853,6 +5455,20 @@ export interface ColumnDefinition<T> {
    * column header cell.
    */
   class?: string | ((row?: T) => undefined | string | string[])
+
+  /**
+   * Let users sort the list by this column. Its header becomes a button that writes the sort to the URL's `sort`
+   * param and sends a `sort` event; the list never reorders `rows` itself. Read the sort
+   * in your `load()` with `extractSort` and have your API return the sorted page.
+   *
+   * Only mark columns your API can sort by.
+   */
+  sortable?: boolean
+  /**
+   * The key a sort by this column writes to the URL and `extractSort` returns, so the URL and your API can use the
+   * API's field name. Defaults to the column id. Only used when `sortable` is true.
+   */
+  sortKey?: string
 }
 ```
 
@@ -4871,6 +5487,197 @@ export interface ComboMenuItem {
   value: any
   label?: string
   disabled?: boolean
+}
+```
+
+### ImageAnchor
+
+```typescript
+/**
+ * Anchor controlling which part of a cover-cropped image stays visible.
+ *
+ * The nine `object-*` strings are position shorthands (e.g. 'object-top' keeps the top edge in
+ * view). An `{ x, y }` object sets a focal point in percentages, mapped to
+ * `object-position: x% y%`.
+ */
+export type ImageAnchor =
+  | 'object-left-top'
+  | 'object-top'
+  | 'object-right-top'
+  | 'object-left'
+  | 'object-center'
+  | 'object-right'
+  | 'object-left-bottom'
+  | 'object-bottom'
+  | 'object-right-bottom'
+  | { x: number, y: number }
+```
+
+```typescript
+/**
+ * Anchor controlling which part of a cover-cropped image stays visible.
+ *
+ * The nine `object-*` strings are position shorthands (e.g. 'object-top' keeps the top edge in
+ * view). An `{ x, y }` object sets a focal point in percentages, mapped to
+ * `object-position: x% y%`.
+ */
+export type ImageAnchor =
+  | 'object-left-top'
+  | 'object-top'
+  | 'object-right-top'
+  | 'object-left'
+  | 'object-center'
+  | 'object-right'
+  | 'object-left-bottom'
+  | 'object-bottom'
+  | 'object-right-bottom'
+  | { x: number, y: number }
+```
+
+```typescript
+/**
+ * Anchor controlling which part of a cover-cropped image stays visible.
+ *
+ * The nine `object-*` strings are position shorthands (e.g. 'object-top' keeps the top edge in
+ * view). An `{ x, y }` object sets a focal point in percentages, mapped to
+ * `object-position: x% y%`.
+ */
+export type ImageAnchor =
+  | 'object-left-top'
+  | 'object-top'
+  | 'object-right-top'
+  | 'object-left'
+  | 'object-center'
+  | 'object-right'
+  | 'object-left-bottom'
+  | 'object-bottom'
+  | 'object-right-bottom'
+  | { x: number, y: number }
+```
+
+```typescript
+/**
+ * Anchor controlling which part of a cover-cropped image stays visible.
+ *
+ * The nine `object-*` strings are position shorthands (e.g. 'object-top' keeps the top edge in
+ * view). An `{ x, y }` object sets a focal point in percentages, mapped to
+ * `object-position: x% y%`.
+ */
+export type ImageAnchor =
+  | 'object-left-top'
+  | 'object-top'
+  | 'object-right-top'
+  | 'object-left'
+  | 'object-center'
+  | 'object-right'
+  | 'object-left-bottom'
+  | 'object-bottom'
+  | 'object-right-bottom'
+  | { x: number, y: number }
+```
+
+### ImageAspect
+
+```typescript
+/**
+ * Aspect ratio for a cropped image: `'square'` (1:1), `'widescreen'` (16:9), `'standard'` (4:3),
+ * any CSS `aspect-ratio` string like `'21/9'`, or a bare `width/height` number like `1.7778`.
+ */
+export type ImageAspect = 'square' | 'widescreen' | 'standard' | number | (string & {})
+```
+
+```typescript
+/**
+ * Aspect ratio for a cropped image: `'square'` (1:1), `'widescreen'` (16:9), `'standard'` (4:3),
+ * any CSS `aspect-ratio` string like `'21/9'`, or a bare `width/height` number like `1.7778`.
+ */
+export type ImageAspect = 'square' | 'widescreen' | 'standard' | number | (string & {})
+```
+
+```typescript
+/**
+ * Aspect ratio for a cropped image: `'square'` (1:1), `'widescreen'` (16:9), `'standard'` (4:3),
+ * any CSS `aspect-ratio` string like `'21/9'`, or a bare `width/height` number like `1.7778`.
+ */
+export type ImageAspect = 'square' | 'widescreen' | 'standard' | number | (string & {})
+```
+
+```typescript
+/**
+ * Aspect ratio for a cropped image: `'square'` (1:1), `'widescreen'` (16:9), `'standard'` (4:3),
+ * any CSS `aspect-ratio` string like `'21/9'`, or a bare `width/height` number like `1.7778`.
+ */
+export type ImageAspect = 'square' | 'widescreen' | 'standard' | number | (string & {})
+```
+
+### ImageSource
+
+```typescript
+/**
+ * Per-image content descriptor. `CardImage` extends it with Card's layout fields; `Image`
+ * takes the same fields as flat props.
+ *
+ * @interface ImageSource
+ * @property {string} src - Image source URL
+ * @property {string} [alt] - Alt text for accessibility. If omitted, defaults to empty string for decorative images
+ * @property {string} [srcset] - Native `srcset` attribute, passed through to the img element
+ * @property {string} [sizes] - Native `sizes` attribute, passed through to the img element
+ * @property {'lazy' | 'eager'} [loading='lazy'] - Native `loading` attribute for the img element
+ * @property {ImageAnchor} [anchor='object-center'] - Which part of the image stays visible when it is cover-cropped
+ */
+export interface ImageSource {
+  src: string
+  alt?: string
+  srcset?: string
+  sizes?: string
+  loading?: 'lazy' | 'eager'
+  anchor?: ImageAnchor
+}
+```
+
+```typescript
+/**
+ * Per-image content descriptor. `CardImage` extends it with Card's layout fields; `Image`
+ * takes the same fields as flat props.
+ *
+ * @interface ImageSource
+ * @property {string} src - Image source URL
+ * @property {string} [alt] - Alt text for accessibility. If omitted, defaults to empty string for decorative images
+ * @property {string} [srcset] - Native `srcset` attribute, passed through to the img element
+ * @property {string} [sizes] - Native `sizes` attribute, passed through to the img element
+ * @property {'lazy' | 'eager'} [loading='lazy'] - Native `loading` attribute for the img element
+ * @property {ImageAnchor} [anchor='object-center'] - Which part of the image stays visible when it is cover-cropped
+ */
+export interface ImageSource {
+  src: string
+  alt?: string
+  srcset?: string
+  sizes?: string
+  loading?: 'lazy' | 'eager'
+  anchor?: ImageAnchor
+}
+```
+
+```typescript
+/**
+ * Per-image content descriptor. `CardImage` extends it with Card's layout fields; `Image`
+ * takes the same fields as flat props.
+ *
+ * @interface ImageSource
+ * @property {string} src - Image source URL
+ * @property {string} [alt] - Alt text for accessibility. If omitted, defaults to empty string for decorative images
+ * @property {string} [srcset] - Native `srcset` attribute, passed through to the img element
+ * @property {string} [sizes] - Native `sizes` attribute, passed through to the img element
+ * @property {'lazy' | 'eager'} [loading='lazy'] - Native `loading` attribute for the img element
+ * @property {ImageAnchor} [anchor='object-center'] - Which part of the image stays visible when it is cover-cropped
+ */
+export interface ImageSource {
+  src: string
+  alt?: string
+  srcset?: string
+  sizes?: string
+  loading?: 'lazy' | 'eager'
+  anchor?: ImageAnchor
 }
 ```
 
@@ -4932,13 +5739,20 @@ export interface LinkItem {
  * @property {string} label - The label text for the navigation item.
  * @property {string} href - The URL the navigation item points to.
  * @property {typeof SvelteComponent} [icon] - Optional icon to display with the navigation item.
+ *   Overrides the default icon, including the Launch icon on outbound links.
  * @property {boolean} [disabled] - Whether the navigation item is disabled.
+ * @property {boolean} [external] - Force outbound treatment (Launch icon, opens in a new tab, security
+ *   rel, screen-reader announcement). When `icon` is set it wins over the Launch icon, so
+ *   outbound-ness is conveyed by the screen-reader announcement alone. When omitted, externality is
+ *   auto-detected by comparing `href` against the current page origin (`$page.url`). Set false to
+ *   force same-tab internal treatment.
  */
 export interface NavigationItem {
   label: string
   href: string
   icon?: any
   disabled?: boolean
+  external?: boolean
 }
 ```
 
@@ -4949,17 +5763,82 @@ export interface NavigationItem {
  * @property {string} label - The label text for the navigation item.
  * @property {string} href - The URL the navigation item points to.
  * @property {typeof SvelteComponent} [icon] - Optional icon to display with the navigation item.
+ *   Overrides the default icon, including the Launch icon on outbound links.
  * @property {boolean} [disabled] - Whether the navigation item is disabled.
+ * @property {boolean} [external] - Force outbound treatment (Launch icon, opens in a new tab, security
+ *   rel, screen-reader announcement). When `icon` is set it wins over the Launch icon, so
+ *   outbound-ness is conveyed by the screen-reader announcement alone. When omitted, externality is
+ *   auto-detected by comparing `href` against the current page origin (`$page.url`). Set false to
+ *   force same-tab internal treatment.
  */
 export interface NavigationItem {
   label: string
   href: string
   icon?: any
   disabled?: boolean
+  external?: boolean
+}
+```
+
+### PanelTabItem
+
+```typescript
+/**
+ * Represents a tab within a Panel.
+ * @property {string} value - The value identifying this tab; unique among the Panel's tabs.
+ * @property {string} [label] - The label text for the tab. Defaults to `value`.
+ * @property {boolean} [disabled] - Whether the tab is disabled.
+ * @property {typeof SvelteComponent} [icon] - A decorative icon shown after the label.
+ * @property {number} [badge] - A count shown after the label.
+ * @property {{ kind: TabStatusKind, label: string }} [status] - A status icon shown after the label; its label is read after the tab's.
+ * @property {{ kind: TabProgressKind, label: string }} [progress] - A progress icon shown after the label; its label is read after the tab's.
+ * @property {Omit<TagItem, 'onClick'>} [tag] - A small tag shown after the label.
+ */
+export type PanelTabItem = {
+  value: string
+  label?: string
+  disabled?: boolean
+} & TabAccessoryFields
+```
+
+### ProgressOutlineSection
+
+```typescript
+/**
+ * One section of a ProgressOutline. `id`, `href` and `label` mean what they mean on a
+ * ProgressNav step. The section is complete when
+ * `requiredComplete >= requiredTotal`, so a section with no required items is complete.
+ * Optional items never affect the progress bar or whether a section is complete.
+ */
+export interface ProgressOutlineSection {
+  id?: string
+  href: string
+  label: string
+  requiredComplete: number
+  requiredTotal: number
+  optionalComplete?: number
+  optionalTotal?: number
 }
 ```
 
 ### RadioMenuItem
+
+```typescript
+/**
+ * Interface for items in a radio button group
+ * @interface RadioMenuItem
+ * @property {any} value - The value associated with this radio option
+ * @property {string} [label] - Optional display text for the radio option
+ * @property {string} [description] - Optional description text shown below the label
+ * @property {boolean} [disabled] - Whether this option is disabled
+ */
+export interface RadioMenuItem {
+  value: any
+  label?: string
+  description?: string
+  disabled?: boolean
+}
+```
 
 ```typescript
 /**
@@ -5015,11 +5894,29 @@ export interface RootStepItem extends StepItem {
  * @property {() => void | Promise<void>} [onClick] - Optional click handler for the shell item.
  * @property {string} [group] - Optional group identifier for organizing shell items.
  * @property {boolean} [disabled] - Whether the shell item is disabled.
+ * @property {boolean} [external] - Force outbound treatment (Launch icon, opens in a new tab, security
+ *   rel, screen-reader announcement). When `icon` is set it wins over the Launch icon, so
+ *   outbound-ness is conveyed by the screen-reader announcement alone. When omitted, externality is
+ *   auto-detected by comparing `href` against the current page origin (`$page.url`). Set false to
+ *   force same-tab internal treatment.
  */
 export interface ShellItem extends Omit<NavigationItem, 'href'> {
   href?: string
   onClick?: () => void | Promise<void>
   group?: string
+}
+```
+
+### SortParams
+
+```typescript
+/**
+ * The sort a list is in: the sort key of one column and a direction. `ColumnList` writes it to the URL, and
+ * `extractSort` reads it back in your `load()`.
+ */
+export interface SortParams {
+  key: string
+  direction: 'ascending' | 'descending'
 }
 ```
 
@@ -5060,23 +5957,176 @@ export type StepType =
   | 'error'
 ```
 
+### TabAccessoryFields
+
+```typescript
+/**
+ * The accessory fields of a TabRadio, TabLinks or Panel tab item: `icon`, `badge`, `status`,
+ * `progress` or `tag`. A tab shows one accessory after its label, so set at most one of them;
+ * setting two is a type error. Each field's union member marks every other field `?: never`.
+ */
+export type TabAccessoryFields = {
+  [K in TabAccessoryField]: { [P in K]?: TabAccessoryValues[P] } & Partial<Record<Exclude<TabAccessoryField, K>, never>>
+}[TabAccessoryField]
+```
+
+```typescript
+/**
+ * The accessory fields of a TabRadio, TabLinks or Panel tab item: `icon`, `badge`, `status`,
+ * `progress` or `tag`. A tab shows one accessory after its label, so set at most one of them;
+ * setting two is a type error. Each field's union member marks every other field `?: never`.
+ */
+export type TabAccessoryFields = {
+  [K in TabAccessoryField]: { [P in K]?: TabAccessoryValues[P] } & Partial<Record<Exclude<TabAccessoryField, K>, never>>
+}[TabAccessoryField]
+```
+
+```typescript
+/**
+ * The accessory fields of a TabRadio, TabLinks or Panel tab item: `icon`, `badge`, `status`,
+ * `progress` or `tag`. A tab shows one accessory after its label, so set at most one of them;
+ * setting two is a type error. Each field's union member marks every other field `?: never`.
+ */
+export type TabAccessoryFields = {
+  [K in TabAccessoryField]: { [P in K]?: TabAccessoryValues[P] } & Partial<Record<Exclude<TabAccessoryField, K>, never>>
+}[TabAccessoryField]
+```
+
+```typescript
+/**
+ * The accessory fields of a TabRadio, TabLinks or Panel tab item: `icon`, `badge`, `status`,
+ * `progress` or `tag`. A tab shows one accessory after its label, so set at most one of them;
+ * setting two is a type error. Each field's union member marks every other field `?: never`.
+ */
+export type TabAccessoryFields = {
+  [K in TabAccessoryField]: { [P in K]?: TabAccessoryValues[P] } & Partial<Record<Exclude<TabAccessoryField, K>, never>>
+}[TabAccessoryField]
+```
+
+### TabDropdownItem
+
+```typescript
+/**
+ * Represents a dropdown tab within a TabLinks set: a tab that opens a list of links beneath the strip,
+ * in place of linking to an `href`. This is the tab; each link in its list is a TabDropdownLink.
+ * @property {string} label - The label text for the tab. TabLinks never changes a dropdown tab's label.
+ * @property {TabDropdownLink[]} items - The links the tab opens. The tab is selected when one of them is the current page.
+ * @property {boolean} [disabled] - Whether the tab is disabled. A dropdown tab with an empty `items` list is disabled on its own.
+ * @property {boolean} [aside] - Set the tab apart from the set in link blue, in every state but disabled. Visual only; it stays where it is in the list, so put aside tabs last.
+ * @property {typeof SvelteComponent} [icon] - A decorative icon shown after the label.
+ * @property {number} [badge] - A count shown after the label.
+ * @property {{ kind: TabStatusKind, label: string }} [status] - A status icon shown after the label; its label is read after the tab's.
+ * @property {{ kind: TabProgressKind, label: string }} [progress] - A progress icon shown after the label; its label is read after the tab's.
+ * @property {Omit<TagItem, 'onClick'>} [tag] - A small tag shown after the label.
+ */
+export type TabDropdownItem = {
+  label: string
+  items: TabDropdownLink[]
+  // `never` here makes a literal with both `href` and `items` a type error; TabLinkItem stays free of it
+  href?: never
+  disabled?: boolean
+  aside?: boolean
+} & TabAccessoryFields
+```
+
+### TabDropdownLink
+
+```typescript
+/**
+ * Represents one link in a TabLinks dropdown tab's list: a label and a destination, and nothing else.
+ * A dropdown link takes no accessory, no `disabled` and no links of its own.
+ * @interface TabDropdownLink
+ * @property {string} label - The label text for the link.
+ * @property {string} href - The URL the link points to.
+ */
+export interface TabDropdownLink {
+  label: string
+  href: string
+}
+```
+
+### TabIconSize
+
+```typescript
+/** The sizes of icon-only tabs. */
+export type TabIconSize = 'sm' | 'md' | 'lg'
+```
+
+```typescript
+/** The sizes of icon-only tabs. */
+export type TabIconSize = 'sm' | 'md' | 'lg'
+```
+
+```typescript
+/** The sizes of icon-only tabs. */
+export type TabIconSize = 'sm' | 'md' | 'lg'
+```
+
 ### TabLinkItem
 
 ```typescript
 /**
- * Represents a link item within a tab interface.
- * @interface TabLinkItem
- * @property {string} label - The label text for the link.
- * @property {typeof SvelteComponent} [icon] - Optional icon to display with the link.
- * @property {string} href - The URL the link points to.
- * @property {boolean} [disabled] - Whether the link is disabled.
+ * Represents a link tab within a TabLinks set: a tab that links to its `href`.
+ * @property {string} label - The label text for the tab.
+ * @property {string} href - The URL the tab points to.
+ * @property {boolean} [disabled] - Whether the tab is disabled.
+ * @property {boolean} [aside] - Set the tab apart from the set in link blue, in every state but disabled. Visual only; it stays where it is in the list, so put aside tabs last.
+ * @property {typeof SvelteComponent} [icon] - A decorative icon shown after the label.
+ * @property {number} [badge] - A count shown after the label.
+ * @property {{ kind: TabStatusKind, label: string }} [status] - A status icon shown after the label; its label is read after the tab's.
+ * @property {{ kind: TabProgressKind, label: string }} [progress] - A progress icon shown after the label; its label is read after the tab's.
+ * @property {Omit<TagItem, 'onClick'>} [tag] - A small tag shown after the label.
  */
-export interface TabLinkItem {
+export type TabLinkItem = {
   label: string
-  icon?: any
   href: string
   disabled?: boolean
-}
+  aside?: boolean
+} & TabAccessoryFields
+```
+
+### TabLinksTab
+
+```typescript
+/**
+ * Represents a tab within a TabLinks set: a link tab (TabLinkItem) with an `href`, or a dropdown tab
+ * (TabDropdownItem) with `items`, which opens a list of links beneath the strip. A tab literal that sets
+ * both `href` and `items`, or neither, is a type error. A value that sets both anyway is a link tab.
+ * Either kind takes one accessory.
+ * @property {string} label - The label text for the tab. TabLinks never changes a dropdown tab's label.
+ * @property {string} [href] - The URL a link tab points to.
+ * @property {TabDropdownLink[]} [items] - The links a dropdown tab opens, in place of an `href`. The tab is selected when one of them is the current page.
+ * @property {boolean} [disabled] - Whether the tab is disabled. A dropdown tab with an empty `items` list is disabled on its own.
+ * @property {boolean} [aside] - Set the tab apart from the set in link blue, in every state but disabled. Visual only; it stays where it is in the list, so put aside tabs last.
+ * @property {typeof SvelteComponent} [icon] - A decorative icon shown after the label.
+ * @property {number} [badge] - A count shown after the label.
+ * @property {{ kind: TabStatusKind, label: string }} [status] - A status icon shown after the label; its label is read after the tab's.
+ * @property {{ kind: TabProgressKind, label: string }} [progress] - A progress icon shown after the label; its label is read after the tab's.
+ * @property {Omit<TagItem, 'onClick'>} [tag] - A small tag shown after the label.
+ */
+export type TabLinksTab = TabLinkItem | TabDropdownItem
+```
+
+### TabProgressKind
+
+```typescript
+/** The states a tab's progress accessory can show, named as in the TXST Progress Icon set. */
+export type TabProgressKind = 'incomplete' | 'current' | 'in-progress' | 'completed' | 'error' | 'indeterminate' | 'disabled'
+```
+
+```typescript
+/** The states a tab's progress accessory can show, named as in the TXST Progress Icon set. */
+export type TabProgressKind = 'incomplete' | 'current' | 'in-progress' | 'completed' | 'error' | 'indeterminate' | 'disabled'
+```
+
+```typescript
+/** The states a tab's progress accessory can show, named as in the TXST Progress Icon set. */
+export type TabProgressKind = 'incomplete' | 'current' | 'in-progress' | 'completed' | 'error' | 'indeterminate' | 'disabled'
+```
+
+```typescript
+/** The states a tab's progress accessory can show, named as in the TXST Progress Icon set. */
+export type TabProgressKind = 'incomplete' | 'current' | 'in-progress' | 'completed' | 'error' | 'indeterminate' | 'disabled'
 ```
 
 ### TabRadioItem
@@ -5084,38 +6134,140 @@ export interface TabLinkItem {
 ```typescript
 /**
  * Represents a radio button item within a tab interface.
- * @interface TabRadioItem
  * @property {string} label - The label text for the radio button.
- * @property {typeof SvelteComponent} [icon] - Optional icon to display with the radio button.
  * @property {any} value - The value associated with this radio button.
  * @property {boolean} [disabled] - Whether the radio button is disabled.
+ * @property {typeof SvelteComponent} [icon] - A decorative icon shown after the label.
+ * @property {number} [badge] - A count shown after the label.
+ * @property {{ kind: TabStatusKind, label: string }} [status] - A status icon shown after the label; its label is read after the tab's.
+ * @property {{ kind: TabProgressKind, label: string }} [progress] - A progress icon shown after the label; its label is read after the tab's.
+ * @property {Omit<TagItem, 'onClick'>} [tag] - A small tag shown after the label.
  */
-export interface TabRadioItem {
+export type TabRadioItem = {
   label: string
-  icon?: any
   value: any
   disabled?: boolean
-}
+} & TabAccessoryFields
 ```
 
 ```typescript
 /**
  * Represents a radio button item within a tab interface.
- * @interface TabRadioItem
  * @property {string} label - The label text for the radio button.
- * @property {typeof SvelteComponent} [icon] - Optional icon to display with the radio button.
  * @property {any} value - The value associated with this radio button.
  * @property {boolean} [disabled] - Whether the radio button is disabled.
+ * @property {typeof SvelteComponent} [icon] - A decorative icon shown after the label.
+ * @property {number} [badge] - A count shown after the label.
+ * @property {{ kind: TabStatusKind, label: string }} [status] - A status icon shown after the label; its label is read after the tab's.
+ * @property {{ kind: TabProgressKind, label: string }} [progress] - A progress icon shown after the label; its label is read after the tab's.
+ * @property {Omit<TagItem, 'onClick'>} [tag] - A small tag shown after the label.
  */
-export interface TabRadioItem {
+export type TabRadioItem = {
   label: string
-  icon?: any
   value: any
   disabled?: boolean
-}
+} & TabAccessoryFields
+```
+
+### TabStatusKind
+
+```typescript
+/** The states a tab's status accessory can show, named as in the TXST Status icon set. */
+export type TabStatusKind = 'success' | 'success-blue' | 'warning' | 'warning-red' | 'error' | 'info'
+```
+
+```typescript
+/** The states a tab's status accessory can show, named as in the TXST Status icon set. */
+export type TabStatusKind = 'success' | 'success-blue' | 'warning' | 'warning-red' | 'error' | 'info'
+```
+
+```typescript
+/** The states a tab's status accessory can show, named as in the TXST Status icon set. */
+export type TabStatusKind = 'success' | 'success-blue' | 'warning' | 'warning-red' | 'error' | 'info'
+```
+
+```typescript
+/** The states a tab's status accessory can show, named as in the TXST Status icon set. */
+export type TabStatusKind = 'success' | 'success-blue' | 'warning' | 'warning-red' | 'error' | 'info'
 ```
 
 ### TagItem
+
+```typescript
+/**
+ * Represents a tag item with optional styling and interaction capabilities.
+ * @interface TagItem
+ * @property {string} label - The label text for the tag.
+ * @property {ComponentProps<Tag>['type'] | 'yellow' | 'maroon'} [type] - Optional styling type for the tag.
+ * @property {typeof SvelteComponent} [icon] - Optional icon to display with the tag.
+ * @property {() => void | Promise<void>} [onClick] - Optional click handler for the tag.
+ * @property {boolean} [emphasize] - Whether to emphasize the tag visually.
+ */
+export interface TagItem {
+  label: string
+  type?: ComponentProps<Tag>['type'] | 'yellow' | 'maroon'
+  icon?: any
+  onClick?: () => void | Promise<void>
+  emphasize?: boolean
+}
+```
+
+```typescript
+/**
+ * Represents a tag item with optional styling and interaction capabilities.
+ * @interface TagItem
+ * @property {string} label - The label text for the tag.
+ * @property {ComponentProps<Tag>['type'] | 'yellow' | 'maroon'} [type] - Optional styling type for the tag.
+ * @property {typeof SvelteComponent} [icon] - Optional icon to display with the tag.
+ * @property {() => void | Promise<void>} [onClick] - Optional click handler for the tag.
+ * @property {boolean} [emphasize] - Whether to emphasize the tag visually.
+ */
+export interface TagItem {
+  label: string
+  type?: ComponentProps<Tag>['type'] | 'yellow' | 'maroon'
+  icon?: any
+  onClick?: () => void | Promise<void>
+  emphasize?: boolean
+}
+```
+
+```typescript
+/**
+ * Represents a tag item with optional styling and interaction capabilities.
+ * @interface TagItem
+ * @property {string} label - The label text for the tag.
+ * @property {ComponentProps<Tag>['type'] | 'yellow' | 'maroon'} [type] - Optional styling type for the tag.
+ * @property {typeof SvelteComponent} [icon] - Optional icon to display with the tag.
+ * @property {() => void | Promise<void>} [onClick] - Optional click handler for the tag.
+ * @property {boolean} [emphasize] - Whether to emphasize the tag visually.
+ */
+export interface TagItem {
+  label: string
+  type?: ComponentProps<Tag>['type'] | 'yellow' | 'maroon'
+  icon?: any
+  onClick?: () => void | Promise<void>
+  emphasize?: boolean
+}
+```
+
+```typescript
+/**
+ * Represents a tag item with optional styling and interaction capabilities.
+ * @interface TagItem
+ * @property {string} label - The label text for the tag.
+ * @property {ComponentProps<Tag>['type'] | 'yellow' | 'maroon'} [type] - Optional styling type for the tag.
+ * @property {typeof SvelteComponent} [icon] - Optional icon to display with the tag.
+ * @property {() => void | Promise<void>} [onClick] - Optional click handler for the tag.
+ * @property {boolean} [emphasize] - Whether to emphasize the tag visually.
+ */
+export interface TagItem {
+  label: string
+  type?: ComponentProps<Tag>['type'] | 'yellow' | 'maroon'
+  icon?: any
+  onClick?: () => void | Promise<void>
+  emphasize?: boolean
+}
+```
 
 ```typescript
 /**

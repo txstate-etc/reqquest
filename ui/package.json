@@ -41,7 +41,7 @@
   },
   "dependencies": {
     "@sveltejs/adapter-static": "3.0.10",
-    "@txstate-mws/carbon-svelte": "^1.5.5",
+    "@txstate-mws/carbon-svelte": "^1.15.0",
     "@txstate-mws/fastify-shared": "^1.1.0",
     "@txstate-mws/svelte-components": "^1.6.11",
     "@txstate-mws/svelte-forms": "2.1.10",

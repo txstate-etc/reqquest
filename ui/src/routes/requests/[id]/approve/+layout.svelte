@@ -2,9 +2,10 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/stores'
   import type { LayoutData } from './$types.js'
-  import { IntroPanel, TabLinks, applicantStatuses, getReviewerStatusTags, longNumericTime } from '$internal'
+  import { IntroPanel, applicantStatuses, getReviewerStatusTags, longNumericTime } from '$internal'
   import { uiRegistry } from '$local'
   import { enumAppRequestPhase } from '@reqquest/ui'
+  import { TabLinks } from '@txstate-mws/carbon-svelte'
   import { isIneligibleByApplicantRequirement } from '$internal'
 
   export let data: LayoutData
@@ -24,8 +25,11 @@
   ]
   $: ineligibleTab = {
     label: activeIneligible?.navTitle ?? 'Ineligible programs',
-    disabled: !ineligibleApplications.length,
-    selected: activeIneligible != null
+    aside: true,
+    items: ineligibleApplications.map(a => ({
+      label: a.navTitle,
+      href: resolve(`/requests/${requestId}/approve/${a.programKey}`)
+    }))
   }
   $: loading = false
 
@@ -79,16 +83,7 @@
     </section>
   </div>
 </IntroPanel>
-{#snippet ineligibleProgramList()}
-  <ul class="ineligible-programs">
-    {#each ineligibleApplications as a}
-      <li>
-        <a href={resolve(`/requests/${requestId}/approve/${a.programKey}`)}>{a.navTitle}</a>
-      </li>
-    {/each}
-  </ul>
-{/snippet}
-<TabLinks tabs={[...navTabs, { ...ineligibleTab, panel: ineligibleProgramList }]} />
+<TabLinks tabs={[...navTabs, ineligibleTab]} />
 <slot />
 <style>
   .block-end :global(.bx--label) {
@@ -96,19 +91,5 @@
     top: 0;
     left: 0;
     transform: translateY(-100%);
-  }
-  .ineligible-programs {
-    padding: 0.25rem 0;
-    margin: 0;
-    list-style: none;
-  }
-  .ineligible-programs a {
-    display: block;
-    padding: 0.5rem 1rem;
-    color: var(--cds-text-01, #161616);
-    text-decoration: none;
-  }
-  .ineligible-programs a:hover {
-    background-color: var(--cds-hover-ui, #e5e5e5);
   }
 </style>
