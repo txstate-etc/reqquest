@@ -375,6 +375,12 @@ satisfied only needs to be advanced through again.
   "Complete program" button runs `completeApplication`. Where it is skipped (the application's
   `completesAfterNonBlocking` is false) nothing follows the last review or blocking workflow step, so the same
   button performs that final `advanceWorkflow` in place of the section's "Mark complete", and "Edit program" reverses it.
+
+  While a program is not ready, the panel also lists the questions it is waiting on that are asked on another
+  program: a requirement of its own is PENDING on a prompt it reads through `promptKeysNoDisplay`, so nothing on
+  its own page can be answered to satisfy it. Each question links to its row on the program that shows it. A
+  question on a program the reviewer cannot open, or one that is not part of the request, is listed without a
+  link and with a note saying so. The list is worked out in the UI from the data the page already loads.
 * COMPLETE
 
   There is nothing left to do on this application, and its non-blocking workflow prompts are locked. The request

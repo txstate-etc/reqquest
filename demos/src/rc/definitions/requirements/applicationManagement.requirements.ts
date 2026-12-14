@@ -1,5 +1,5 @@
 import { RequirementDefinition, RequirementStatus, RequirementType } from '@reqquest/api'
-import { AssessIncidentResponseData, IncidentResponseData, IncidentToolsData, OnCallRotationData, AssessMaintainSysDocumentationData, AssessSupportCommunicationData, AssessTechincalTroubleshootingData, MaintainSysDocumentationData, OptOutData, SupportCommunicationData, TechincalTroubleshootingData } from '../models'
+import { AssessIncidentResponseData, IncidentResponseData, IncidentToolsData, OnCallRotationData, AssessMaintainSysDocumentationData, AssessSupportCommunicationData, AssessTechincalTroubleshootingData, MaintainSysDocumentationData, OptOutData, SupportCommunicationData, TechincalTroubleshootingData, RateFutureCareerPromptData } from '../models'
 
 export const application_management_opt_out_req: RequirementDefinition = {
   type: RequirementType.QUALIFICATION,
@@ -152,6 +152,30 @@ export const assess_incident_response_req: RequirementDefinition = {
   resolve: (data, config) => {
     const assessment = data['assess_incident_response_prompt'] as AssessIncidentResponseData | undefined
     if (assessment?.incidentsCredible == null) return { status: RequirementStatus.PENDING }
+    return { status: RequirementStatus.MET }
+  }
+}
+
+/**
+ * Cross-program dependency lab: this program waits on a reviewer question that is only asked on
+ * Operations & Infrastructure. Nothing under this requirement is shown, so the reviewer of this program has
+ * nothing to answer here - the "Complete program tasks" panel is what names the other program and links to the
+ * question. Off unless a period turns it on, so it does not hold up requests in the seeded periods.
+ */
+export const operations_career_rating_req: RequirementDefinition = {
+  type: RequirementType.APPROVAL,
+  key: 'operations_career_rating_req',
+  title: 'Operations career rating on file',
+  navTitle: 'Operations career rating',
+  description: 'Waits for the Operations & Infrastructure reviewer to rate the applicant\'s career response',
+  promptKeysNoDisplay: ['rate_future_career_prompt'],
+  configuration: {
+    default: { waitForOperationsRating: false }
+  },
+  resolve: (data, config) => {
+    if (!config?.waitForOperationsRating) return { status: RequirementStatus.NOT_APPLICABLE }
+    const rating = data['rate_future_career_prompt'] as RateFutureCareerPromptData | undefined
+    if (rating?.scoreInterestInCareer == null) return { status: RequirementStatus.PENDING, reason: 'Waiting on the Operations & Infrastructure career rating' }
     return { status: RequirementStatus.MET }
   }
 }

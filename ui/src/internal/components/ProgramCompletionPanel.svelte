@@ -13,27 +13,54 @@
   export let canReopen = false
   /** how many required answers are still outstanding, shown while the program is not ready */
   export let requiredCount = 0
+  // questions that hold this program back but are answered on another program, grouped by that program.
+  export let blockers: { programTitle?: string, questions: { title: string, href?: string }[] }[] = []
 
   const dispatch = createEventDispatcher<{ complete: undefined, reopen: undefined }>()
 
+  $: shownBlockers = state === 'notready' ? blockers.filter(group => group.questions.length) : []
   $: heading = state === 'complete'
     ? `${title} is complete`
     : state === 'ready'
-      ? `${title} is ready to complete.`
-      : `${title} is not ready to complete.`
+      ? `${title} is ready to complete`
+      : `${title} is not ready to complete`
   $: detail = state !== 'notready'
     ? 'All required questions have been answered for this program.'
     : requiredCount > 0
-      ? `Resolve ${requiredCount} required ${requiredCount === 1 ? 'answer' : 'answers'}.`
-      : 'Finish the remaining steps for this program.'
+      ? `Resolve ${requiredCount} required ${requiredCount === 1 ? 'question' : 'questions'} in this program.`
+      : shownBlockers.length ? '' : 'Finish the remaining steps for this program.'
 </script>
 
 <Panel title="Complete program tasks">
-  <p class="completion-intro">Once you've answered all required questions and addressed any dependencies with other programs, you can finalize this program.</p>
-  <div class="completion-status {state}" role="status">
+  <p class="completion-intro">You can complete this program once all required questions are answered and any dependencies on other programs are resolved.</p>
+  <div class="completion-status {state}" class:has-blockers={shownBlockers.length > 0} role="status">
     <div class="completion-text">
       <p class="completion-heading">{heading}</p>
-      <p class="completion-detail">{detail}</p>
+      {#if detail}<p class="completion-detail">{detail}</p>{/if}
+      {#each shownBlockers as group (group.programTitle ?? '')}
+        <div class="completion-blockers">
+          {#if group.programTitle}
+            <p>Program &ldquo;{group.programTitle}&rdquo; has {group.questions.length} shared {group.questions.length === 1 ? 'question' : 'questions'}:</p>
+          {:else}
+            <p>{group.questions.length === 1 ? 'Another shared question:' : 'Other shared questions:'}</p>
+          {/if}
+          <ul>
+            {#each group.questions as question (question.title)}
+              <li>
+                {#if question.href}
+                  <a class="bx--link" href={question.href}>&ldquo;{question.title}&rdquo;</a>
+                {:else}
+                  &ldquo;{question.title}&rdquo;
+                {/if}
+                {#if !group.programTitle}
+                  <div class="completion-blocker-note">This question is answered on a program you don't have access to, or one that isn't part of this request. Another reviewer or an administrator will need to answer it.</div>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          <p class="completion-blockers-tail">must be answered to complete this program.</p>
+        </div>
+      {/each}
     </div>
     {#if state === 'complete'}
       {#if canReopen}
@@ -71,6 +98,31 @@
   .completion-status.complete {
     background-color: var(--cds-notification-background-success, #defbe6);
     border-color: var(--cds-support-success, #42be65);
+  }
+  .completion-status.has-blockers {
+    align-items: flex-end;
+  }
+  .completion-blockers {
+    margin-top: 1rem;
+    font-size: 0.875rem;
+    color: var(--cds-text-02, #525252);
+  }
+  .completion-blockers ul {
+    list-style: disc;
+    margin-left: 1.5rem;
+  }
+  .completion-blockers li {
+    margin-top: 0.125rem;
+  }
+  .completion-blockers :global(a.bx--link) {
+    font-size: inherit;
+    text-decoration: underline;
+  }
+  .completion-blockers-tail {
+    margin-left: 1.5rem;
+  }
+  .completion-blocker-note {
+    font-size: 0.75rem;
   }
   .completion-text {
     flex: 1 1 16rem;

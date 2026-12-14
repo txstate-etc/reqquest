@@ -146,6 +146,7 @@ declare module '@reqquest/api' {
       | 'must_exercise_your_dog_req'
       | 'not_allergic_to_tuna_req'
       | 'on_call_rotation_req'
+      | 'operations_career_rating_req'
       | 'operations_infrastructure_opt_out_req'
       | 'organization_req'
       | 'other_cats_applicant_req'
