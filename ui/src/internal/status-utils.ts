@@ -115,15 +115,15 @@ export const APP_REQUEST_STATUS_CONFIG: Record<AppRequestStatus, AppStatusConfig
     category: 'current'
   },
   APPROVED: {
-    tags: [{ label: 'Approved', type: 'green' }],
-    description: `Your ${uiRegistry.getWord('appRequest').toLowerCase()} has been approved.`,
+    tags: [{ label: 'Review complete', type: 'blue' }],
+    description: `Your ${uiRegistry.getWord('appRequest').toLowerCase()} review is complete.`,
     buttonText: '',
     actionType: 'none',
     category: 'past'
   },
   NOT_APPROVED: {
-    tags: [{ label: 'Ineligible', type: 'red' }],
-    description: `Your ${uiRegistry.getWord('appRequest').toLowerCase()} was not approved.`,
+    tags: [{ label: 'Review complete', type: 'blue' }],
+    description: `Your ${uiRegistry.getWord('appRequest').toLowerCase()} review is complete.`,
     buttonText: '',
     actionType: 'none',
     category: 'past'
