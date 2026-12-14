@@ -252,13 +252,13 @@
     if (!response.success) {
       toasts.add({
         type: 'error',
-        title: complete ? 'Could not complete program review' : 'Could not reopen program review',
+        title: complete ? 'Could not complete program' : 'Could not reopen program',
         message: response.messages.map(m => m.message).join('\n') || 'An unknown error occurred.'
       })
     } else {
       toasts.add({
         type: 'success',
-        message: complete ? 'Program review completed.' : 'Program review reopened for editing.'
+        message: complete ? 'Program completed.' : 'Program reopened for editing.'
       })
     }
   }
@@ -301,11 +301,11 @@
   $: readyForWorkflow = !application.nextWorkflowStage && application.phase === 'READY_FOR_WORKFLOW' ? lastStageKey : undefined
   // otherwise the button sits on the last non-stage panel on the page, wherever the layout put it
   $: latestWorkflow = readyForWorkflow ?? sections.filter(section => section.requirements.every(r => !r.workflowStage?.key)).pop()?.key
-  // the "Complete program review" panel counts the prompts on this page carrying the red "Required" dot
+  // the "Complete program tasks" panel counts the prompts on this page carrying the red "Required" dot
   $: requiredAnswerCount = new Set(sections.flatMap(section => section.requirements.flatMap(r => r.prompts.filter(isDisplayablePrompt).map(p => p.key)))
     .filter(key => promptIndicator[key]?.indicator === PromptIndicators.PENDING)).size
   // A program with non-blocking workflow still open in the non-blocking phase is finished there, with completeApplication.
-  // Any other program has nothing after its last review or blocking workflow step, so the "Complete program review" panel
+  // Any other program has nothing after its last review or blocking workflow step, so the "Complete program tasks" panel
   // takes over that step: it performs the final advance in place of that section's "Mark complete", and undoes it in place
   // of "Edit answers".
   $: selfClosing = !application.completesAfterNonBlocking
@@ -320,14 +320,14 @@
     ? (['REVIEW_COMPLETE', 'ACCEPTANCE', 'READY_TO_ACCEPT', 'COMPLETE'].includes(application.phase) ? 'complete' : finalAdvance || finalCompleteReview ? 'ready' : 'notready')
     : (application.phase === 'COMPLETE' ? 'complete' : application.phase === 'READY_TO_COMPLETE' ? 'ready' : 'notready')
 
-  async function completeProgramReview () {
+  async function completeProgram () {
     if (!selfClosing) return await setProgramComplete(true)
     if (finalAdvance) return await advanceWorkflow()
     loading = true
     await appRequestPhaseChange('completeReview')
   }
 
-  async function editProgramReview () {
+  async function editProgram () {
     if (selfClosing) await reverseWorkflow()
     else await setProgramComplete(false)
   }
@@ -496,8 +496,8 @@
   canComplete={selfClosing ? finalAdvance || finalCompleteReview : !!application.actions?.completeApplication}
   canReopen={selfClosing ? finalReverse : !!application.actions?.reopenApplication}
   requiredCount={requiredAnswerCount}
-  on:complete={completeProgramReview}
-  on:reopen={editProgramReview}
+  on:complete={completeProgram}
+  on:reopen={editProgram}
 />
 
 {#if showPromptDialog && promptBeingEdited}

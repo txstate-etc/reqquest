@@ -7,9 +7,9 @@
   export let title: string
   /** where the program stands; the caller decides, since what finishes a program depends on whether it has open non-blocking workflow */
   export let state: 'notready' | 'ready' | 'complete'
-  /** the current user may finish the program now; "Complete review" is disabled without it */
+  /** the current user may finish the program now; "Complete program" is disabled without it */
   export let canComplete = false
-  /** the current user may undo the completion; "Edit review" only shows with it */
+  /** the current user may undo the completion; "Edit program" only shows with it */
   export let canReopen = false
   /** how many required answers are still outstanding, shown while the program is not ready */
   export let requiredCount = 0
@@ -19,16 +19,16 @@
   $: heading = state === 'complete'
     ? `${title} is complete`
     : state === 'ready'
-      ? `${title} review is ready to complete.`
-      : `${title} review is not ready to complete.`
+      ? `${title} is ready to complete.`
+      : `${title} is not ready to complete.`
   $: detail = state !== 'notready'
     ? 'All required questions have been answered for this program.'
     : requiredCount > 0
       ? `Resolve ${requiredCount} required ${requiredCount === 1 ? 'answer' : 'answers'}.`
-      : 'Finish the remaining review steps for this program.'
+      : 'Finish the remaining steps for this program.'
 </script>
 
-<Panel title="Complete program review">
+<Panel title="Complete program tasks">
   <p class="completion-intro">Once you've answered all required questions and addressed any dependencies with other programs, you can finalize this program.</p>
   <div class="completion-status {state}" role="status">
     <div class="completion-text">
@@ -37,10 +37,10 @@
     </div>
     {#if state === 'complete'}
       {#if canReopen}
-        <Button kind="secondary" on:click={() => dispatch('reopen')}>Edit review</Button>
+        <Button kind="secondary" on:click={() => dispatch('reopen')}>Edit program</Button>
       {/if}
     {:else}
-      <Button disabled={state !== 'ready' || !canComplete} on:click={() => dispatch('complete')}>Complete review</Button>
+      <Button disabled={state !== 'ready' || !canComplete} on:click={() => dispatch('complete')}>Complete program</Button>
     {/if}
   </div>
 </Panel>

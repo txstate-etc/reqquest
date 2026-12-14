@@ -7,7 +7,7 @@ import { promptMapApplicantQualified } from './default.promptdata.js'
  * type-based; the default demo's cat program declares one custom panel ("Other cats in the home") that
  * pairs the applicant's other-cats answer with the reviewer's vaccine check, and leaves
  * `applicant_seems_nice_req` unplaced so it falls into the trailing "Reviewer Questions" panel. Every program's
- * page then ends with the "Complete program review" panel, which is not a requirement section.
+ * page then ends with the "Complete program tasks" panel, which is not a requirement section.
  */
 test.describe.serial('Reviewer screen panels follow the program\'s reviewSections', { tag: '@default' }, () => {
   const timeZone = 'America/Chicago'
@@ -97,12 +97,12 @@ test.describe.serial('Reviewer screen panels follow the program\'s reviewSection
     const panels = reviewerPage.locator('.panel')
     await expect(panels.first()).toBeVisible()
     const titles = await panels.locator('.panel-title').allInnerTexts()
-    expect(titles.map(t => t.trim())).toEqual(['General Questions', 'Adopt a Cat', 'Other cats in the home', 'Reviewer Questions', 'Complete program review'])
+    expect(titles.map(t => t.trim())).toEqual(['General Questions', 'Adopt a Cat', 'Other cats in the home', 'Reviewer Questions', 'Complete program tasks'])
 
     // the completion panel trails every program; with reviewer questions unanswered it cannot be completed yet
-    const completionPanel = panels.filter({ has: reviewerPage.locator('.panel-header', { hasText: 'Complete program review' }) })
+    const completionPanel = panels.filter({ has: reviewerPage.locator('.panel-header', { hasText: 'Complete program tasks' }) })
     await expect(completionPanel.locator('.completion-status.notready')).toBeVisible()
-    await expect(completionPanel.getByRole('button', { name: 'Complete review', exact: true })).toBeDisabled()
+    await expect(completionPanel.getByRole('button', { name: 'Complete program', exact: true })).toBeDisabled()
 
     // the applicant's other-cats answer left the program panel for the custom one...
     const customPanel = panels.filter({ has: reviewerPage.locator('.panel-header', { hasText: 'Other cats in the home' }) })
@@ -130,7 +130,7 @@ test.describe.serial('Reviewer screen panels follow the program\'s reviewSection
     const panels = reviewerPage.locator('.panel')
     await expect(panels.first()).toBeVisible()
     const titles = (await panels.locator('.panel-title').allInnerTexts()).map(t => t.trim())
-    expect(titles).toEqual(['General Questions', 'Adopt a Dog', 'Complete program review'])
+    expect(titles).toEqual(['General Questions', 'Adopt a Dog', 'Complete program tasks'])
     // a panel with nothing to display is not rendered at all, not shown as an empty header
     // (the completion panel is not a requirement section and never has questions)
     await expect(panels.filter({ hasNot: reviewerPage.locator('dt') }).filter({ hasNot: reviewerPage.locator('.completion-status') })).toHaveCount(0)
