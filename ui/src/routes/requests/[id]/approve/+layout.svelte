@@ -2,13 +2,21 @@
   import { resolve } from '$app/paths'
   import { page } from '$app/stores'
   import type { LayoutData } from './$types.js'
-  import { IntroPanel, applicantStatuses, getReviewerStatusTags, longNumericTime } from '$internal'
+  import { IntroPanel, applicantStatuses, getReviewerStatusTags, isProgramComplete, longNumericTime } from '$internal'
   import { uiRegistry } from '$local'
   import { enumAppRequestPhase } from '@reqquest/ui'
-  import { TabLinks } from '@txstate-mws/carbon-svelte'
+  import { TabLinks, type TabProgressKind } from '@txstate-mws/carbon-svelte'
   import { isIneligibleByApplicantRequirement } from '$internal'
 
   export let data: LayoutData
+
+  // trails the program's name on its tab
+  function programProgress (application: Parameters<typeof isProgramComplete>[0]): { kind: TabProgressKind, label: string } {
+    return isProgramComplete(application)
+      ? { kind: 'completed', label: 'Complete' }
+      : { kind: 'in-progress', label: 'Not complete' }
+  }
+
   $: ({ basicRequestData, requestId } = data)
   $: eligibleApplications = basicRequestData.applications.filter(a => !isIneligibleByApplicantRequirement(a))
   $: ineligibleApplications = basicRequestData.applications.filter(a => isIneligibleByApplicantRequirement(a))
@@ -16,7 +24,8 @@
   $: navTabs = [
     ...(eligibleApplications.map(a => ({
       label: a.navTitle,
-      href: resolve(`/requests/${requestId}/approve/${a.programKey}`)
+      href: resolve(`/requests/${requestId}/approve/${a.programKey}`),
+      progress: programProgress(a)
     }))),
     {
       label: 'Activity log',
@@ -26,6 +35,7 @@
   $: ineligibleTab = {
     label: activeIneligible?.navTitle ?? 'Ineligible programs',
     aside: true,
+    ...(activeIneligible ? { progress: programProgress(activeIneligible) } : {}),
     items: ineligibleApplications.map(a => ({
       label: a.navTitle,
       href: resolve(`/requests/${requestId}/approve/${a.programKey}`)

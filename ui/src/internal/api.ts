@@ -1051,6 +1051,8 @@ class API extends APIBase {
           navTitle: true,
           programKey: true,
           status: true,
+          phase: true,
+          completesAfterNonBlocking: true,
           ineligiblePhase: true
         },
         actions: {

@@ -1,4 +1,4 @@
-import { enumIneligiblePhases, enumRequirementStatus, type IneligiblePhases, type UIRegistry } from '@reqquest/ui'
+import { enumIneligiblePhases, enumRequirementStatus, type ApplicationPhase, type IneligiblePhases, type UIRegistry } from '@reqquest/ui'
 
 /**
  * True when this application is ineligible because of an applicant requirement (PREQUAL, QUALIFICATION
@@ -15,6 +15,14 @@ export function isIneligibleByApplicantRequirement (application: { ineligiblePha
   return application.ineligiblePhase === enumIneligiblePhases.PREQUAL || application.ineligiblePhase === enumIneligiblePhases.QUALIFICATION
 }
 
+
+const selfClosingCompletePhases = new Set<ApplicationPhase>(['REVIEW_COMPLETE', 'ACCEPTANCE', 'READY_TO_ACCEPT', 'COMPLETE'])
+
+export function isProgramComplete (application: { phase: ApplicationPhase, completesAfterNonBlocking: boolean }) {
+  return application.completesAfterNonBlocking
+    ? application.phase === 'COMPLETE'
+    : selfClosingCompletePhases.has(application.phase)
+}
 
  // Return the appRequests with any application that is ineligible because of an applicant requirement stripped out of each one. See `isIneligibleByApplicantRequirement`.
 export function excludeApplicantRequirementIneligibleApps<T extends { applications: { ineligiblePhase?: IneligiblePhases | null }[] }> (appRequests: T[]): T[] {
