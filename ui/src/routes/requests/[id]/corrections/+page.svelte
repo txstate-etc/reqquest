@@ -54,7 +54,7 @@
     padding: 0;
   }
   .correction-item {
-    background-color: var(--cds-ui-01);
+    background-color: var(--cds-layer-01);
     padding: 1rem;
     margin-bottom: 1rem;
   }
@@ -68,7 +68,7 @@
     margin: 0.5rem 0 0;
   }
   .correction-programs, .corrections-note {
-    color: var(--cds-text-02);
+    color: var(--cds-text-secondary);
   }
   .correction-programs {
     margin: 0.25rem 0 0.75rem;

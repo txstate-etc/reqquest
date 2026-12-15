@@ -343,7 +343,7 @@
               <!-- Period Information Section -->
               <section class="text-base text-center flex-col gap-2">
                 <dl class="flex gap-4  text-sm">
-                  <div class="flex flex-col bg-[var(--cds-ui-03,#d9d9d9)] py-4 px-4  justify-center">
+                  <div class="flex flex-col bg-[var(--cds-layer-accent-01,#d9d9d9)] py-4 px-4  justify-center">
                     <dt class="font-bold">{uiRegistry.getWord('appRequest')} opens:</dt>
                     <dd>
                       <time datetime={periodInfo.openDateMachineFormat}>
@@ -352,7 +352,7 @@
                     </dd>
                   </div>
                   {#if currentPeriod.closeDate}
-                  <div class="flex flex-col bg-[var(--cds-ui-03,#d9d9d9)] py-4 px-4  justify-center">
+                  <div class="flex flex-col bg-[var(--cds-layer-accent-01,#d9d9d9)] py-4 px-4  justify-center">
                     <dt class="font-bold">{uiRegistry.getWord('appRequest')} closes:</dt>
                     <dd>
                       <time datetime={periodInfo.closeDateMachineFormat}>

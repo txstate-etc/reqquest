@@ -26,12 +26,12 @@
     font-size: 1.25rem;
     font-weight: 600;
     line-height: 1.75rem;
-    color: var(--cds-text-01, #161616);
+    color: var(--cds-text-primary, #161616);
   }
   .system-determination-notice p {
     margin: 0;
     font-size: 0.875rem;
     line-height: 1.25rem;
-    color: var(--cds-text-02, #525252);
+    color: var(--cds-text-secondary, #525252);
   }
 </style>

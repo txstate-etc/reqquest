@@ -117,9 +117,9 @@
         <AnnouncementBanner subject={data.subject} body={data.body} link={data.link} linkText={data.linkText} />
       </div>
     {:else}
-      <div class="bg-[var(--cds-ui-01)] p-4 gap-8 md:w-[645px]">
+      <div class="bg-[var(--cds-layer-01)] p-4 gap-8 md:w-[645px]">
         <p>No message to display</p>
-        <p class="text-sm text-[--cds-text-02]">Nothing will be shown to applicants until a message is configured.</p>
+        <p class="text-sm text-[--cds-text-secondary]">Nothing will be shown to applicants until a message is configured.</p>
       </div>
     {/if}
   
@@ -157,7 +157,7 @@
 
   /* FieldRadio paints the checked dot maroon globally; Carbon's read-only dot uses the primary text color. */
   :global(.bx--radio-button-group--readonly .bx--radio-button:checked + .bx--radio-button__label .bx--radio-button__appearance::before) {
-    background-color: var(--cds-text-01);
+    background-color: var(--cds-text-primary);
   }
 
   :global(.bx--text-area.textarea) {

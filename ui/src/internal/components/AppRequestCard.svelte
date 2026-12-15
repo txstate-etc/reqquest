@@ -149,7 +149,7 @@
   }
   .app-request-card :global(.card-header .bx--overflow-menu) {
     background-color: var(--btn-secondary);
-    box-shadow: inset 0 0 0 2px var(--btn-secondary-color), inset 0 0 0 2px var(--cds-ui-background, #ffffff);
+    box-shadow: inset 0 0 0 2px var(--btn-secondary-color), inset 0 0 0 2px var(--cds-background, #ffffff);
   }
   .app-request-card :global(.card-header .bx--overflow-menu .bx--overflow-menu__icon) {
     fill: var(--btn-secondary-color);
@@ -160,10 +160,10 @@
   .app-request-card :global(.card-header .bx--overflow-menu:active),
   .app-request-card :global(.card-header .bx--overflow-menu.bx--overflow-menu--open) {
     background-color: var(--btn-secondary--active);
-    box-shadow: inset 0 0 0 2px var(--btn-secondary-color), inset 0 0 0 2px var(--cds-ui-background, #ffffff);
+    box-shadow: inset 0 0 0 2px var(--btn-secondary-color), inset 0 0 0 2px var(--cds-background, #ffffff);
   }
   .app-request-card :global(.card-header .bx--overflow-menu:focus) {
-    box-shadow: inset 0 0 0 2px var(--cds-focus, #0f62fe), inset 0 0 0 2px var(--cds-ui-background, #ffffff);
+    box-shadow: inset 0 0 0 2px var(--cds-focus, #0f62fe), inset 0 0 0 2px var(--cds-background, #ffffff);
   }
 
   /* Global styles for external component overrides */
@@ -172,19 +172,19 @@
   }
 
   .benefits-subtitle {
-    color: var(--cds-text-02);
+    color: var(--cds-text-secondary);
   }
 
   .program-status {
-    background-color: var(--cds-ui-01);
+    background-color: var(--cds-layer-01);
   }
 
   .footer-grid {
-    background-color: var(--cds-ui-01);
+    background-color: var(--cds-layer-01);
   }
 
   .footer-section {
-    border-right: 1px solid var(--cds-ui-05);
+    border-right: 1px solid var(--cds-border-inverse);
 
   }
   .footer-section:last-child {
@@ -192,10 +192,10 @@
   }
 
   .footer-label {
-    color: var(--cds-text-01);
+    color: var(--cds-text-primary);
   }
 
   .footer-value {
-    color: var(--cds-text-01);
+    color: var(--cds-text-primary);
   }
 </style>

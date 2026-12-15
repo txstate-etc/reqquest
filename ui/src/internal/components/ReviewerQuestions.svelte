@@ -470,7 +470,7 @@
                     {:else if promptIndicator[prompt.key]?.indicator === PromptIndicators.WARNING}
                         <WarningIconYellow />
                     {:else if promptIndicator[prompt.key]?.indicator === PromptIndicators.DISQUALIFYING}
-                        <WarningFilled size={20} class="disqualifying-icon" style="fill: var(--cds-support-01, #da1e28)" />
+                        <WarningFilled size={20} class="disqualifying-icon" style="fill: var(--cds-support-error, #da1e28)" />
                     {:else if promptIndicator[prompt.key]?.indicator === PromptIndicators.PENDING}
                         <svg class="pending-dot" xmlns="http://www.w3.org/2000/svg" width="8" height="8" viewBox="0 0 8 8" fill="none" aria-hidden="true">
                           <circle cx="4" cy="4" r="4" />
@@ -728,7 +728,7 @@
     background-color: var(--background-cool-light);
   }
   .prompts dt.isReviewerQuestion:not(.disabled):not(.large), .prompts dd.isReviewerQuestion:not(.disabled) {
-    border-bottom-color: var(--cds-ui-04, #8d8d8d);
+    border-bottom-color: var(--cds-border-strong-01, #8d8d8d);
   }
   .prompts dd.large.isReviewerQuestion:not(.disabled):has(> :global(.prompt-display-grid))::after,
   .prompts dd.large.isReviewerQuestion:not(.disabled):has(> .display-wrap > :global(.prompt-display-grid))::after,
@@ -738,7 +738,7 @@
     left: 0;
     right: 0;
     bottom: 0;
-    border-bottom: 1px solid var(--cds-ui-04, #8d8d8d);
+    border-bottom: 1px solid var(--cds-border-strong-01, #8d8d8d);
     pointer-events: none;
   }
   .prompts dt.isReviewerQuestion.disabled, .prompts dd.isReviewerQuestion.disabled {
@@ -795,16 +795,16 @@
     line-height: 1.2;
   }
   .prompts dt :global(.warning-icon) {
-    fill: var(--cds-inverse-support-03, #f1c21b);
+    fill: var(--cds-support-warning-inverse, #f1c21b);
   }
   :global(.disqualifying-icon) {
-    fill: var(--cds-support-01, #da1e28);
+    fill: var(--cds-support-error, #da1e28);
   }
   .pending-dot {
     width: 8px;
     height: 8px;
     aspect-ratio: 1/1;
-    fill: var(--cds-support-01, #da1e28);
+    fill: var(--cds-support-error, #da1e28);
   }
   :global(.panel:has(.prompts.section-disabled) .panel-header) {
     background-color: #8C8C8C !important;

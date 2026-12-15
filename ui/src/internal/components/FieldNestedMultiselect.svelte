@@ -245,7 +245,7 @@
     transform: none;
   }
   .nested-multiselect--invalid .bx--list-box {
-    outline: 2px solid var(--cds-support-01, #da1e28);
+    outline: 2px solid var(--cds-support-error, #da1e28);
     outline-offset: -2px;
   }
   .nested-multiselect__panel {

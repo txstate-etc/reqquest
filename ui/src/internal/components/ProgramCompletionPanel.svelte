@@ -97,7 +97,7 @@
   .completion-blockers {
     margin-top: 1rem;
     font-size: 0.875rem;
-    color: var(--cds-text-02, #525252);
+    color: var(--cds-text-secondary, #525252);
   }
   .completion-blockers ul {
     list-style: disc;
@@ -125,6 +125,6 @@
   }
   .completion-detail {
     font-size: 0.75rem;
-    color: var(--cds-text-02, #525252);
+    color: var(--cds-text-secondary, #525252);
   }
 </style>

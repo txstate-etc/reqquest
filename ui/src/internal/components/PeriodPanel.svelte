@@ -48,7 +48,7 @@
       <div style="display: content" slot="headerRight">
         <TagSet tags={[{ label: `${requirements.length} ${pluralize('requirement', requirements.length)}`, type: 'yellow' }]} />
       </div>
-      <Tabs autoWidth>
+      <Tabs>
         <Tab label={`Enabled Requirements (${enabledRequirements.length})`} />
         <Tab label={`Disabled Requirements (${disabledRequirements.length})`} />
         <svelte:fragment slot='content'>

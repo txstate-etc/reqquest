@@ -16,7 +16,7 @@ bundle. Deep-import one icon per line:
 
 <style>
   /* Recolor by targeting the rendered svg; the component takes no color prop. */
-  .warn :global(svg) { fill: var(--cds-support-03, #f1c21b); }
+  .warn :global(svg) { fill: var(--cds-support-warning, #f1c21b); }
 </style>
 ```
 

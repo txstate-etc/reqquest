@@ -13,7 +13,7 @@ Versions this describes (the versions a downstream project resolves through `@re
 | `@reqquest/ui` | 1.26.0 |
 | `@txstate-mws/carbon-svelte` | 1.15.0 |
 | `@txstate-mws/svelte-forms` | 2.1.10 |
-| `carbon-components-svelte` | 0.112.2 |
+| `carbon-components-svelte` | 0.114.12 |
 | `carbon-icons-svelte` | 13.16.0 |
 | `svelte` | 5.x, **no runes** |
 
@@ -65,8 +65,8 @@ Everything else:
   `@tailwindcss/container-queries` plugin is **not installed**, so `@[48rem]:` utilities compile to
   nothing and fail silently. Write a real `@container` rule against an element with
   `[container-type:inline-size]` instead.
-- **Colors** come from Carbon custom properties (`--cds-text-02`, `--cds-border-subtle`,
-  `--cds-support-03`, `--cds-link-primary`), never hex literals, so theming holds.
+- **Colors** come from Carbon custom properties (`--cds-text-secondary`, `--cds-border-subtle`,
+  `--cds-support-warning`, `--cds-link-primary`), never hex literals, so theming holds.
 - **Toasts** come from `toasts.add()` in `@txstate-mws/svelte-components`.
 
 ## What "building UI" means in a ReqQuest project
@@ -4526,7 +4526,7 @@ bundle. Deep-import one icon per line:
 
 <style>
   /* Recolor by targeting the rendered svg; the component takes no color prop. */
-  .warn :global(svg) { fill: var(--cds-support-03, #f1c21b); }
+  .warn :global(svg) { fill: var(--cds-support-warning, #f1c21b); }
 </style>
 ```
 

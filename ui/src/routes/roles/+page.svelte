@@ -216,10 +216,10 @@
 
   .panel-description {
     margin-bottom: 1rem;
-    color: var(--cds-text-01);
+    color: var(--cds-text-primary);
   }
 
   .role-list :global(.column-list-head) {
-    background: var(--cds-ui-03);
+    background: var(--cds-layer-accent-01);
   }
 </style>

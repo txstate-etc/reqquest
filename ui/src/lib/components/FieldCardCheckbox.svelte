@@ -271,11 +271,11 @@
   }
 
   .selectable-card:hover:not(.disabled) {
-    border-color: var(--cds-interactive-03, #0353e9);
+    border-color: var(--cds-button-primary-hover, #0050e6);
   }
 
   .selectable-card.selected {
-    border-color: var(--cds-interactive-01, #0f62fe);
+    border-color: var(--cds-border-interactive, #0f62fe);
   }
 
   .selectable-card.disabled {
@@ -288,14 +288,14 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.75rem 1rem;
-    background-color: var(--cds-ui-01, #f4f4f4);
-    border-top: 1px solid var(--cds-ui-03, #e0e0e0);
+    background-color: var(--cds-layer-01, #f4f4f4);
+    border-top: 1px solid var(--cds-border-subtle-00, #e0e0e0);
   }
 
   .checkbox-square {
     width: 1.125rem;
     height: 1.125rem;
-    border: 2px solid var(--cds-icon-01, #161616);
+    border: 2px solid var(--cds-icon-primary, #161616);
     border-radius: 2px;
     flex-shrink: 0;
     display: flex;
@@ -305,8 +305,8 @@
   }
 
   .checkbox-square.checked {
-    background-color: var(--cds-interactive-01, #0f62fe);
-    border-color: var(--cds-interactive-01, #0f62fe);
+    background-color: var(--cds-background-brand, #0f62fe);
+    border-color: var(--cds-background-brand, #0f62fe);
   }
 
   .checkbox-square svg {
@@ -317,7 +317,7 @@
 
   .selection-label {
     font-size: 0.875rem;
-    color: var(--cds-text-01, #161616);
+    color: var(--cds-text-primary, #161616);
   }
 
   /* Remove Card's default border when inside selectable-card */

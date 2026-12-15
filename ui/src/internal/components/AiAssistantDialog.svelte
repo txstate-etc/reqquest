@@ -59,9 +59,9 @@
     padding: var(--cds-spacing-03, 0.5rem);
     font-family: var(--cds-code-01-font-family, monospace);
     font-size: var(--cds-code-01-font-size, 0.75rem);
-    color: var(--cds-text-01);
+    color: var(--cds-text-primary);
     background: var(--cds-field-01);
-    border: 1px solid var(--cds-ui-04);
+    border: 1px solid var(--cds-border-strong-01);
     resize: vertical;
   }
 </style>

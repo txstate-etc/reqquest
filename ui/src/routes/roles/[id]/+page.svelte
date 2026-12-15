@@ -316,7 +316,7 @@
 
 <style>
   .role-list :global(.column-list-head) {
-    background: var(--cds-ui-03);
+    background: var(--cds-layer-accent-01);
   }
   /* options carrying a description are two lines - the title, then the description as helper text.
      carbon-svelte's multiselect already lets unvirtualized options grow, but sets white-space: normal on

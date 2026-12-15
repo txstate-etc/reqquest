@@ -131,8 +131,8 @@
     outline-offset: 1px;
   }
   .program-rollup__tooltip {
-    background: var(--cds-inverse-02, #393939);
-    color: var(--cds-inverse-01, #ffffff);
+    background: var(--cds-background-inverse, #393939);
+    color: var(--cds-text-inverse, #ffffff);
     padding: 1rem;
     border-radius: 2px;
     box-shadow: 0 2px 6px var(--cds-shadow, rgba(0, 0, 0, 0.3));

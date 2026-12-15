@@ -92,7 +92,7 @@
   </InlineNotification>
 {/if}
 
-<Tabs autoWidth>
+<Tabs>
   <Tab label={`Enabled Programs (${enabledPrograms.length})`} />
   <Tab label={`Disabled Programs (${disabledPrograms.length})`} />
   <svelte:fragment slot='content'>

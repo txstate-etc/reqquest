@@ -31,8 +31,8 @@ Everything else:
   `@tailwindcss/container-queries` plugin is **not installed**, so `@[48rem]:` utilities compile to
   nothing and fail silently. Write a real `@container` rule against an element with
   `[container-type:inline-size]` instead.
-- **Colors** come from Carbon custom properties (`--cds-text-02`, `--cds-border-subtle`,
-  `--cds-support-03`, `--cds-link-primary`), never hex literals, so theming holds.
+- **Colors** come from Carbon custom properties (`--cds-text-secondary`, `--cds-border-subtle`,
+  `--cds-support-warning`, `--cds-link-primary`), never hex literals, so theming holds.
 - **Toasts** come from `toasts.add()` in `@txstate-mws/svelte-components`.
 
 ## What "building UI" means in a ReqQuest project

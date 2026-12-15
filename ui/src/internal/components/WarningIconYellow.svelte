@@ -13,7 +13,7 @@
 
 <style>
   div :global(svg) {
-    fill: var(--cds-support-03, #f1c21b) !important;
+    fill: var(--cds-support-warning, #f1c21b) !important;
   }
 
   div :global([data-icon-path="inner-path"]) {

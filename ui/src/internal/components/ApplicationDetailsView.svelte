@@ -271,7 +271,7 @@
   }
 
   .app-view-subtitle {
-    color: var(--cds-text-02);
+    color: var(--cds-text-secondary);
     font-size: 0.9rem;
     /* margin-top: -0.5rem; */
     margin-bottom: 1rem;
@@ -304,7 +304,7 @@
   }
 
   .status-list-label {
-    color: var(--cds-text-01);
+    color: var(--cds-text-primary);
   }
 
   .prompt-list {
@@ -322,7 +322,7 @@
   .prompt-term {
     display: flex;
     gap:1em;
-    color: var(--cds-text-01);
+    color: var(--cds-text-primary);
     border-bottom: 1px solid var(--cds-border-subtle);
     padding: 0.5rem 10px;
   }
@@ -331,7 +331,7 @@
   }
 
   .prompt-answer {
-    color: var(--cds-text-02);
+    color: var(--cds-text-secondary);
     border-bottom: 1px solid var(--cds-border-subtle);
     padding: 0.5rem 10px;
   }
@@ -357,7 +357,7 @@
   }
   .prompt-answer.large :global(.prompt-display-challenge) {
     font-weight: 500;
-    color: var(--cds-text-01);
+    color: var(--cds-text-primary);
   }
 
   .correction-notice {
@@ -372,7 +372,7 @@
   .prompt-answer :global(.edit-button) {
     float: right;
     margin-top: -0.5rem;
-    --cds-icon-01: var(--cds-link-01);
+    --cds-icon-primary: var(--cds-link-primary);
   }
 
   @media print {

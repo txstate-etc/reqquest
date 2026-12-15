@@ -61,6 +61,6 @@
 <style>
   div :global(.impersonator) {
     font-size: 0.8em;
-    color: var(--cds-text-02);
+    color: var(--cds-text-secondary);
   }
 </style>

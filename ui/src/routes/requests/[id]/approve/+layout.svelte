@@ -53,7 +53,7 @@
   <div class="block-end flex items-center" slot="block-end">
     <section class="text-base text-center flex-col gap-2 mr-[12px]">
       <dl class="flex gap-4  text-sm">
-        <div class="flex flex-col bg-[var(--cds-ui-03,#d9d9d9)] py-4 px-4  justify-center">
+        <div class="flex flex-col bg-[var(--cds-layer-accent-01,#d9d9d9)] py-4 px-4  justify-center">
           <dt class="font-bold">
             {#if basicRequestData.closedAt}
               Closed

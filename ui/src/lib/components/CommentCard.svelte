@@ -112,7 +112,7 @@
   }
   .comment-meta {
     font-size: 0.75rem;
-    color: var(--cds-text-02);
+    color: var(--cds-text-secondary);
     margin-top: 0.25rem;
   }
 </style>

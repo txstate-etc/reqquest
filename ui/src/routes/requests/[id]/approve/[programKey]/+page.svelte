@@ -257,7 +257,7 @@
         ...(notes.length > 0 ? [{ label: 'See All Notes', icon: View, onClick: () => { showNotesDialog = true } }] : [])
       ]}
     >
-      <BadgeNumber slot="header-right" value={notes.length} style="--badge-bg: var(--cds-ui-04)" />
+      <BadgeNumber slot="header-right" value={notes.length} style="--badge-bg: var(--cds-border-strong-01)" />
       <div class="active-note">
         {#if latestNote}
           <CommentCard
@@ -386,7 +386,7 @@
 
   :global(.content):has(.notes-list) {
     max-height: calc(90vh - 1.5rem - 64px);
-    background-color: var(--cds-ui-01);
+    background-color: var(--cds-layer-01);
   }
 
   .app-actions {

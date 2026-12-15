@@ -196,7 +196,7 @@
   }
 
   .programs-container .column {
-    border-bottom: 1px solid var(--cds-ui-03, #e0e0e0);
+    border-bottom: 1px solid var(--cds-border-subtle-00, #e0e0e0);
     padding: .5rem 10px;
   }
 
@@ -225,11 +225,11 @@
   }
 
   .programs-container :global(.status-icon-pending) {
-    fill: var(--cds-support-04);
+    fill: var(--cds-support-info);
   }
 
   .programs-container :global(.status-icon-complete) {
-    fill: var(--cds-support-04);
+    fill: var(--cds-support-info);
   }
 
   .programs-container :global(.status-icon-ineligible) {
@@ -261,7 +261,7 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.125rem 16px;
-    color: var(--cds-text-01);
+    color: var(--cds-text-primary);
   }
 
   @media print {
