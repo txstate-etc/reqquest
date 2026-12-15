@@ -121,14 +121,16 @@ test.describe.serial('Reviewer screen panels follow the program\'s reviewSection
     await expect(customPanel.locator('.reviewer-question-tally')).toContainText('1/2 answered')
     await expect(reviewerPanel.locator('.reviewer-question-tally')).toContainText('0/1 answered')
 
-    // the Tasks outline lists the same sections with the same tallies, then the completion panel as a last row
+    // the Tasks outline lists the same sections, counting only their required questions; the completion panel is not a row
     const outline = reviewerPage.getByRole('navigation', { name: 'Tasks outline' })
     const outlineRows = outline.locator('.progress-outline-sections li')
-    await expect(outlineRows).toHaveCount(5)
-    for (const [i, title] of ['General Questions', 'Adopt a Cat', 'Other cats in the home', 'Reviewer Questions', 'Complete program tasks'].entries()) {
+    await expect(outlineRows).toHaveCount(4)
+    for (const [i, title] of ['General Questions', 'Adopt a Cat', 'Other cats in the home', 'Reviewer Questions'].entries()) {
       await expect(outlineRows.nth(i)).toContainText(title)
     }
-    await expect(outlineRows.nth(2)).toContainText('1 / 2 required answered')
+    await expect(outlineRows.nth(0)).toContainText('no required questions')
+    // the custom panel's second reviewer question is not required, so the outline leaves it out of the count
+    await expect(outlineRows.nth(2)).toContainText('1 / 1 required answered')
     await expect(outlineRows.nth(3)).toContainText('0 / 1 required answered')
     await expect(outlineRows.nth(2).getByRole('link')).toHaveAttribute('href', '#review-section-custom:2')
     // its guidance box repeats the completion panel's status, without the button
@@ -137,8 +139,8 @@ test.describe.serial('Reviewer screen panels follow the program\'s reviewSection
     await expect(guidance).toContainText('Adopt a Cat is not ready to complete')
     await expect(guidance.getByRole('button')).toHaveCount(0)
     // a row brings its panel into view
-    await outlineRows.nth(4).getByRole('link').click()
-    await expect(completionPanel).toBeInViewport()
+    await outlineRows.nth(3).getByRole('link').click()
+    await expect(reviewerPanel).toBeInViewport()
 
     // the cat program has reviewer work, so there is no "nothing to review" notice
     await expect(reviewerPage.locator('.system-determination-notice')).toHaveCount(0)

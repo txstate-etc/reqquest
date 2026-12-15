@@ -267,8 +267,8 @@
     }
   }
 
-  // answered/total reviewer questions in a section
-  function reviewerQuestionTally (section: { requirements: ApplicationRequirement[] }) {
+  // the reviewer questions a section counts: one per prompt, automations left out
+  function reviewerQuestions (section: { requirements: ApplicationRequirement[] }) {
     const questions = new Map<string, ApplicationRequirement['prompts'][number]>()
     for (const requirement of section.requirements) {
       if (!reviewerRequirementTypes.has(requirement.type)) continue
@@ -276,10 +276,22 @@
         if (!uiRegistry.getPrompt(prompt.key)?.automation) questions.set(prompt.id, prompt)
       }
     }
-    const answered = [...questions.values()].filter(p => p.answered && !p.invalidated).length
-    return { answered, total: questions.size }
+    return [...questions.values()]
+  }
+  // answered/total reviewer questions in a section
+  function reviewerQuestionTally (section: { requirements: ApplicationRequirement[] }) {
+    const questions = reviewerQuestions(section)
+    return { answered: questions.filter(p => p.answered && !p.invalidated).length, total: questions.length }
   }
   $: reviewerQuestionTallies = Object.fromEntries(sections.map(section => [section.key, reviewerQuestionTally(section)]))
+  function reviewerRequiredTally (section: { requirements: ApplicationRequirement[] }, indicators: typeof promptIndicator) {
+    const questions = reviewerQuestions(section)
+    const answered = questions.filter(p => p.answered && !p.invalidated).length
+    const outstanding = questions.filter(p => !(p.answered && !p.invalidated) &&
+      (p.invalidated || indicators[p.key]?.indicator === PromptIndicators.PENDING)).length
+    return { answered, total: answered + outstanding }
+  }
+  $: reviewerRequiredTallies = Object.fromEntries(sections.map(section => [section.key, reviewerRequiredTally(section, promptIndicator)]))
 
   function isPromptDisabled (app: typeof application, section: { requirements: ApplicationRequirement[] }, requirement: ApplicationRequirement, prompt: ApplicationRequirement['prompts'][number]) {
     const def = uiRegistry.getPrompt(prompt.key)
@@ -392,7 +404,7 @@
 <div class="review-outline" on:click={onOutlineClick}>
   <ReviewerTasksOutline
     {sections}
-    tallies={reviewerQuestionTallies}
+    tallies={reviewerRequiredTallies}
     programTitle={application.title}
     state={completionState}
     requiredCount={requiredAnswerCount}

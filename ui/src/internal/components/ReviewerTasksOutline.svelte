@@ -1,14 +1,14 @@
 <script lang="ts">
   /**
-   * The reviewer screen's "Tasks outline": the displayed program's sections with the same answered tallies
-   * as the panel headers, and the "Complete program tasks" status without its button. Everything is handed
+   * The reviewer screen's "Tasks outline": the displayed program's sections with how many of their required
+   * questions are answered, and the "Complete program tasks" status without its button. Everything is handed
    * in by ReviewerQuestions, which computes it for the panels, so the outline cannot disagree with them.
    */
   import { ProgressOutline, type ProgressOutlineSection } from '@txstate-mws/carbon-svelte'
   import { programCompletionText, type ProgramCompletionState } from '../appreq-utils.js'
 
   export let sections: { key: string, title: string }[]
-  /** answered/total reviewer questions per section key */
+  /** answered/required reviewer questions per section key; a total of 0 reads "no required questions" */
   export let tallies: Record<string, { answered: number, total: number } | undefined>
   export let programTitle: string
   export let state: ProgramCompletionState
@@ -22,16 +22,12 @@
   const guidanceKinds = { notready: 'error', ready: 'info', complete: 'success' } as const
 
   let rows: ProgressOutlineSection[]
-  $: rows = [
-    ...sections.map(section => ({
-      href: `#review-section-${section.key}`,
-      label: section.title,
-      requiredComplete: tallies[section.key]?.answered ?? 0,
-      requiredTotal: tallies[section.key]?.total ?? 0
-    })),
-    // counted as one task of its own: with nothing to count the row would show as already done
-    { href: completionHref, label: 'Complete program tasks', requiredComplete: state === 'complete' ? 1 : 0, requiredTotal: 1 }
-  ]
+  $: rows = sections.map(section => ({
+    href: `#review-section-${section.key}`,
+    label: section.title,
+    requiredComplete: tallies[section.key]?.answered ?? 0,
+    requiredTotal: tallies[section.key]?.total ?? 0
+  }))
   $: sharedCount = state === 'notready' ? blockers.reduce((sum, group) => sum + group.questions.length, 0) : 0
   $: ({ heading, detail } = programCompletionText(programTitle, state, requiredCount, sharedCount > 0))
 </script>
