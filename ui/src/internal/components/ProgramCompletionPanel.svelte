@@ -2,11 +2,12 @@
   import { Panel } from '@txstate-mws/carbon-svelte'
   import { Button } from 'carbon-components-svelte'
   import { createEventDispatcher } from 'svelte'
+  import { programCompletionText, type ProgramCompletionState } from '../appreq-utils.js'
 
   /** the program's title, e.g. "Post 9/11 GI Bill" */
   export let title: string
   /** where the program stands; the caller decides, since what finishes a program depends on whether it has open non-blocking workflow */
-  export let state: 'notready' | 'ready' | 'complete'
+  export let state: ProgramCompletionState
   /** the current user may finish the program now; "Complete program" is disabled without it */
   export let canComplete = false
   /** the current user may undo the completion; "Edit program" only shows with it */
@@ -19,16 +20,7 @@
   const dispatch = createEventDispatcher<{ complete: undefined, reopen: undefined }>()
 
   $: shownBlockers = state === 'notready' ? blockers.filter(group => group.questions.length) : []
-  $: heading = state === 'complete'
-    ? `${title} is complete`
-    : state === 'ready'
-      ? `${title} is ready to complete`
-      : `${title} is not ready to complete`
-  $: detail = state !== 'notready'
-    ? 'All required questions have been answered for this program.'
-    : requiredCount > 0
-      ? `Resolve ${requiredCount} required ${requiredCount === 1 ? 'question' : 'questions'} in this program.`
-      : shownBlockers.length ? '' : 'Finish the remaining steps for this program.'
+  $: ({ heading, detail } = programCompletionText(title, state, requiredCount, shownBlockers.length > 0))
 </script>
 
 <Panel title="Complete program tasks">

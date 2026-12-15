@@ -121,6 +121,25 @@ test.describe.serial('Reviewer screen panels follow the program\'s reviewSection
     await expect(customPanel.locator('.reviewer-question-tally')).toContainText('1/2 answered')
     await expect(reviewerPanel.locator('.reviewer-question-tally')).toContainText('0/1 answered')
 
+    // the Tasks outline lists the same sections with the same tallies, then the completion panel as a last row
+    const outline = reviewerPage.getByRole('navigation', { name: 'Tasks outline' })
+    const outlineRows = outline.locator('.progress-outline-sections li')
+    await expect(outlineRows).toHaveCount(5)
+    for (const [i, title] of ['General Questions', 'Adopt a Cat', 'Other cats in the home', 'Reviewer Questions', 'Complete program tasks'].entries()) {
+      await expect(outlineRows.nth(i)).toContainText(title)
+    }
+    await expect(outlineRows.nth(2)).toContainText('1 / 2 required answered')
+    await expect(outlineRows.nth(3)).toContainText('0 / 1 required answered')
+    await expect(outlineRows.nth(2).getByRole('link')).toHaveAttribute('href', '#review-section-custom:2')
+    // its guidance box repeats the completion panel's status, without the button
+    const guidance = outline.locator('.progress-outline-guidance')
+    await expect(guidance).toHaveClass(/error/)
+    await expect(guidance).toContainText('Adopt a Cat is not ready to complete')
+    await expect(guidance.getByRole('button')).toHaveCount(0)
+    // a row brings its panel into view
+    await outlineRows.nth(4).getByRole('link').click()
+    await expect(completionPanel).toBeInViewport()
+
     // the cat program has reviewer work, so there is no "nothing to review" notice
     await expect(reviewerPage.locator('.system-determination-notice')).toHaveCount(0)
   })

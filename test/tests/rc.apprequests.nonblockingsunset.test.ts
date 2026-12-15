@@ -166,7 +166,7 @@ test.describe.serial('Non-blocking workflow closes at its sunset phase or when i
     // so operations & infrastructure has nothing after review: its last "Mark complete" is the panel's "Complete program",
     // and "Edit program" takes it back
     await reviewerPage.goto(`/requests/${appRequestId}/approve/${ops}`)
-    await expect(reviewerPage.getByText('is ready to complete', { exact: false })).toBeVisible()
+    await expect(reviewerPage.locator('.completion-status').getByText('is ready to complete', { exact: false })).toBeVisible()
     await expect(reviewerPage.getByRole('button', { name: 'Mark complete', exact: true })).toHaveCount(0)
     await markComplete(reviewerPage).click()
     await expect(reopen(reviewerPage)).toHaveCount(1)
@@ -196,7 +196,7 @@ test.describe.serial('Non-blocking workflow closes at its sunset phase or when i
     await expect(reviewerPage.locator(`#dt-title-${sunset.id}`)).toHaveCount(1)
     await expect(reviewerPage.locator(editControls(sunset.id))).toHaveCount(0)
     // the open stage's audits are unanswered, so the completion panel says so and offers nothing to click
-    await expect(reviewerPage.getByText('is not ready to complete')).toBeVisible()
+    await expect(reviewerPage.locator('.completion-status').getByText('is not ready to complete')).toBeVisible()
     await expect(markComplete(reviewerPage)).toBeDisabled()
   })
 
@@ -246,7 +246,7 @@ test.describe.serial('Non-blocking workflow closes at its sunset phase or when i
     await reviewerPage.goto(`/requests/${appRequestId}/approve/${swdev}`)
     await expect(reviewerPage.locator(editControls(control.id))).toHaveCount(1)
     await expect(reopen(reviewerPage)).toHaveCount(0)
-    await expect(reviewerPage.getByText('is ready to complete', { exact: false })).toBeVisible()
+    await expect(reviewerPage.locator('.completion-status').getByText('is ready to complete', { exact: false })).toBeVisible()
     await expect(markComplete(reviewerPage)).toBeEnabled()
     await markComplete(reviewerPage).click()
 
