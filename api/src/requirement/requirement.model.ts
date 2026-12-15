@@ -130,6 +130,7 @@ export class ApplicationRequirement extends Requirement {
   applicationInternalId: number
   applicationId: string
   applicationPhase: ApplicationPhase
+  applicationAwaitingCorrection: boolean
   appRequestPhase: AppRequestPhase
   userInternalId: number
   periodId: string
@@ -150,6 +151,7 @@ export class ApplicationRequirement extends Requirement {
     this.applicationInternalId = row.applicationId
     this.applicationId = String(row.applicationId)
     this.applicationPhase = row.applicationPhase
+    this.applicationAwaitingCorrection = !!row.applicationAwaitingCorrection
     this.appRequestInternalId = row.appRequestId
     this.appRequestId = String(row.appRequestId)
     this.appRequestPhase = row.appRequestPhase
@@ -174,6 +176,7 @@ export class ApplicationRequirement extends Requirement {
       type: req.type,
       applicationId: req.applicationInternalId,
       applicationPhase: req.applicationPhase,
+      applicationAwaitingCorrection: req.applicationAwaitingCorrection,
       appRequestId: req.appRequestInternalId,
       appRequestPhase: req.appRequestPhase,
       periodId: Number(req.periodId),

@@ -92,7 +92,7 @@ export class ApplicationRequirementService extends AuthService<ApplicationRequir
   // remove requirement statuses for review requirements
   removeProperties (req: ApplicationRequirement) {
     const redactTitle = this.isOwn(req) && !this.hasControl('AppRequest', 'review_own', req.appRequestTags)
-    const redactStatus = redactTitle && !statusVisibleToApplicant(req.applicationPhase, req.appRequestPhase) && [RequirementType.APPROVAL, RequirementType.WORKFLOW].includes(req.type)
+    const redactStatus = redactTitle && !statusVisibleToApplicant(req.applicationPhase, req.appRequestPhase, req.applicationAwaitingCorrection) && [RequirementType.APPROVAL, RequirementType.WORKFLOW].includes(req.type)
     const ret = redactTitle || redactStatus ? ApplicationRequirement.clone(req) : req
     if (redactTitle) {
       ret.title = ''
