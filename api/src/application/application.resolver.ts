@@ -1,5 +1,5 @@
 import { Arg, Ctx, FieldResolver, ID, Mutation, Resolver, Root } from 'type-graphql'
-import { ApplicationActions, Application, RQContext, ApplicationRequirementService, ApplicationRequirement, ApplicationService, ValidatedAppRequestResponse, PeriodWorkflowStage, ProgramService, AppRequestStatusDB, AppRequestPhase, ApplicationStatus } from '../internal.js'
+import { ApplicationActions, Application, RQContext, ApplicationRequirementService, ApplicationRequirement, ApplicationService, ValidatedAppRequestResponse, PeriodWorkflowStage, ProgramService, AppRequestStatusDB, AppRequestPhase, ApplicationStatus, IneligiblePhases } from '../internal.js'
 
 @Resolver(of => Application)
 export class ApplicationResolver {
@@ -11,6 +11,11 @@ export class ApplicationResolver {
   @FieldResolver(returns => String, { nullable: true, description: 'When one of the application\'s requirements is failing or throwing a warning, its reason will be copied here for convenience. If there is a warning and then later a failure, the failure reason will win. Null when the current user is not authorized to see the full status of a submitted application.' })
   statusReason (@Ctx() ctx: RQContext, @Root() application: Application) {
     return ctx.svc(ApplicationService).maySeeStatusReason(application) ? application.statusReason : null
+  }
+
+  @FieldResolver(returns => IneligiblePhases, { nullable: true, description: 'The phase in which this application became ineligible for benefits. Useful for reporting / filtering. Null if the application is not (yet) ineligible, or if it became ineligible during review and the current user is not authorized to see the full status yet.' })
+  ineligiblePhase (@Ctx() ctx: RQContext, @Root() application: Application) {
+    return ctx.svc(ApplicationService).maySeeIneligiblePhase(application) ? application.ineligiblePhase : null
   }
 
   @FieldResolver(returns => [ApplicationRequirement])

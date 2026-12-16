@@ -33,7 +33,7 @@ test.describe('Applicant guide', { tag: '@all' }, () => {
     test.skip(access.viewApplicantDashboard, 'this demo lets reviewers apply, so they get the entry too')
     await reviewerPage.goto('/')
     await reviewerPage.getByRole('button', { name: 'Open User Menu' }).click()
-    await expect(reviewerPage.getByRole('button', { name: 'Logout' }).or(reviewerPage.getByText('Logout'))).toBeVisible()
+    await expect(reviewerPage.getByRole('button', { name: 'Logout' })).toBeVisible()
     await expect(reviewerPage.getByText(/AI assistant/)).toHaveCount(0)
   })
 })

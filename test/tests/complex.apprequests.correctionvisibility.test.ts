@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures.js'
 import { expectAction, requestAction, seededPeriodId, submitQualifiedRequest, type Graphql } from './complex.flow.js'
 import { correctionsState, row, savePrompt } from './corrections.flow.js'
@@ -10,6 +11,7 @@ import { correctionsState, row, savePrompt } from './corrections.flow.js'
  * applicant must read Pending with no reviewer reason; reviewers still see everything.
  */
 const program = 'adopt_a_cat_program'
+const programTitle = 'Adopt a Cat'
 const catReq = 'review_applicant_cat_info_app_req'
 const catReview = 'review_applicant_cat_info_prompt'
 const residenceReview = 'review_applicant_state_residence_info_prompt'
@@ -17,12 +19,12 @@ const previousCatOwner = 'previous_catowner_prompt'
 const reviewerReason = 'Applicant must give an acceptable account of the cats they have owned to be eligible.'
 const catReviewAcceptable = { previousCatAcceptable: true, currentCatAcceptable: true, livingSpaceAcceptable: true, allergyAcceptable: true, microchipAgree: true }
 
-interface Visible { status: string, statusReason: string | null, awaitingCorrection: boolean, requirement: { status: string, statusReason: string | null, blame: string[] | null } }
+interface Visible { status: string, statusReason: string | null, ineligiblePhase: string | null, awaitingCorrection: boolean, requirement: { status: string, statusReason: string | null, blame: string[] | null } }
 async function catApplication (graphql: Graphql, appRequestId: number): Promise<Visible> {
-  const response = await graphql<{ appRequests: { applications: { programKey: string, status: string, statusReason: string | null, awaitingCorrection: boolean, requirements: { key: string, status: string, statusReason: string | null, blame: string[] | null }[] }[] }[] }>(`
+  const response = await graphql<{ appRequests: { applications: { programKey: string, status: string, statusReason: string | null, ineligiblePhase: string | null, awaitingCorrection: boolean, requirements: { key: string, status: string, statusReason: string | null, blame: string[] | null }[] }[] }[] }>(`
     query ($ids: [ID!]) {
       appRequests(filter: { ids: $ids }) {
-        applications { programKey status statusReason awaitingCorrection requirements { key status statusReason blame } }
+        applications { programKey status statusReason ineligiblePhase awaitingCorrection requirements { key status statusReason blame } }
       }
     }
   `, { ids: [appRequestId] })
@@ -34,9 +36,24 @@ async function expectWithheld (graphql: Graphql, appRequestId: number) {
   const mine = await catApplication(graphql, appRequestId)
   expect(mine.status).toEqual('PENDING')
   expect(mine.statusReason).toBeNull()
+  expect(mine.ineligiblePhase).toBeNull()
   expect(mine.requirement.status).toEqual('PENDING')
   expect(mine.requirement.statusReason).toBeNull()
   expect(mine.requirement.blame).toBeNull()
+}
+
+/**
+ * The dashboard's side panel lists a program only when its ineligiblePhase is null or an applicant phase, so a
+ * held program that still reported APPROVAL was dropped from the list altogether.
+ */
+async function expectListedAsPending (page: Page) {
+  await page.getByRole('menuitem', { name: 'Show Actions' }).first().click()
+  await page.locator('.bx--overflow-menu-options__btn', { hasText: /^\s*View / }).click()
+  const programs = page.locator('.application-details .status-content')
+  const catRow = programs.locator('.program.column', { hasText: programTitle })
+  await expect(catRow).toBeVisible()
+  await expect(programs.getByText('Ineligible benefits')).toHaveCount(0)
+  await expect(programs.locator('.status-icon-ineligible')).toHaveCount(0)
 }
 
 test.describe.serial('A program held for its own correction is not shown to the applicant as ineligible', { tag: '@complex' }, () => {
@@ -55,6 +72,7 @@ test.describe.serial('A program held for its own correction is not shown to the 
     expect(theirs.awaitingCorrection).toEqual(true)
     expect(theirs.status).toEqual('INELIGIBLE')
     expect(theirs.statusReason).toEqual(reviewerReason)
+    expect(theirs.ineligiblePhase).toEqual('APPROVAL')
     expect(theirs.requirement.status).toEqual('DISQUALIFYING')
     expect(theirs.requirement.statusReason).toEqual(reviewerReason)
   })
@@ -64,6 +82,7 @@ test.describe.serial('A program held for its own correction is not shown to the 
     await loginPage.goto('/dashboards/applicant')
     await loginPage.getByText('Potential benefits').first().waitFor()
     await expect(loginPage.getByText(reviewerReason)).toHaveCount(0)
+    await expectListedAsPending(loginPage)
   })
 
   test('Applicant - under released corrections, sees the correction and still no reviewer reason', async ({ suRequest, request, loginPage }) => {
@@ -73,11 +92,13 @@ test.describe.serial('A program held for its own correction is not shown to the 
     await loginPage.goto('/dashboards/applicant')
     await expect(loginPage.getByText('Needs corrections').first()).toBeVisible()
     await expect(loginPage.getByText(reviewerReason)).toHaveCount(0)
+    await expectListedAsPending(loginPage)
   })
 
   test('Reviewer - still sees the disqualification throughout', async ({ suRequest }) => {
     const theirs = await catApplication(suRequest.graphql, appRequestId)
     expect(theirs.status).toEqual('INELIGIBLE')
+    expect(theirs.ineligiblePhase).toEqual('APPROVAL')
     expect(theirs.requirement.statusReason).toEqual(reviewerReason)
   })
 })
