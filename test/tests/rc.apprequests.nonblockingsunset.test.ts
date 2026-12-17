@@ -160,6 +160,8 @@ test.describe.serial('Non-blocking workflow closes at its sunset phase or when i
     // advancing a stage is offered as "Mark complete", whatever stage comes next
     await reviewerPage.goto(`/requests/${appRequestId}/approve/${swdev}`)
     await expect(reviewerPage.getByRole('button', { name: 'Mark complete', exact: true })).toHaveCount(1)
+    // a blocking stage still follows, so this is not the click that releases the review
+    await expect(reviewerPage.getByRole('button', { name: 'Mark review complete', exact: true })).toHaveCount(0)
     await expect(reviewerPage.getByRole('button', { name: /^Send to/ })).toHaveCount(0)
 
     // only software development has non-blocking workflow still open in the non-blocking phase
@@ -173,7 +175,7 @@ test.describe.serial('Non-blocking workflow closes at its sunset phase or when i
     // and "Edit program" takes it back
     await reviewerPage.goto(`/requests/${appRequestId}/approve/${ops}`)
     await expect(reviewerPage.locator('.completion-status').getByText('is ready to complete', { exact: false })).toBeVisible()
-    await expect(reviewerPage.getByRole('button', { name: 'Mark complete', exact: true })).toHaveCount(0)
+    await expect(reviewerPage.getByRole('button', { name: /^Mark (review )?complete$/ })).toHaveCount(0)
     // reaching 'Review complete' emails the applicant and releases the result, so it is confirmed first
     const confirmation = reviewerPage.getByRole('dialog').filter({ hasText: 'The applicant will be emailed' })
     await markComplete(reviewerPage).click()

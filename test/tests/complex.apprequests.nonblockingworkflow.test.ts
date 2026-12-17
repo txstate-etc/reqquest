@@ -37,6 +37,18 @@ test.describe.serial('Non-blocking workflow is owed by an application denied in 
     for (const app of state.applications) expect(app.phase, app.programKey).toEqual('READY_FOR_WORKFLOW')
   })
 
+  test('Reviewer - with no blocking stage, "Mark review complete" sits on the review panel and never on a non-blocking stage', async ({ reviewerPage }) => {
+    // the cat program's only stage is non-blocking and is not advanced, so the advance out of review belongs to the last review panel
+    await reviewerPage.goto(`/requests/${appRequestId}/approve/${cat}`)
+    // it lands the program on 'Review complete', so it is named for that rather than "Mark complete"
+    const markComplete = reviewerPage.getByRole('button', { name: 'Mark review complete', exact: true })
+    await expect(reviewerPage.getByRole('button', { name: 'Mark complete', exact: true })).toHaveCount(0)
+    await expect(reviewerPage.locator('[id="review-section-reviewer"]').locator(markComplete)).toHaveCount(1)
+    await expect(markComplete).toHaveCount(1)
+    await expect(reviewerPage.locator('[id^="review-section-stage:"]')).not.toHaveCount(0)
+    await expect(reviewerPage.locator('[id^="review-section-stage:"]').locator(markComplete)).toHaveCount(0)
+  })
+
   test('Reviewer - walk every application through blocking workflow and complete the review', async ({ reviewerRequest }) => {
     await finishBlockingWorkflow(reviewerRequest.graphql, appRequestId)
     await expectAction(reviewerRequest.graphql, 'completeReview', requestAction('completeReview'), { appRequestId })

@@ -374,7 +374,7 @@ satisfied only needs to be advanced through again.
   On the reviewer screen the "Complete program tasks" panel finishes every program. Where this phase applies its
   "Complete program" button runs `completeApplication`. Where it is skipped (the application's
   `completesAfterNonBlocking` is false) nothing follows the last review or blocking workflow step, so the same
-  button performs that final `advanceWorkflow` in place of the section's "Mark complete", and "Edit program" reverses it.
+  button performs that final `advanceWorkflow` in place of the section's "Mark review complete", and "Edit program" reverses it.
 
   While a program is not ready, the panel also lists the questions it is waiting on that are asked on another
   program: a requirement of its own is PENDING on a prompt it reads through `promptKeysNoDisplay`, so nothing on

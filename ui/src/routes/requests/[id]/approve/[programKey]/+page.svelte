@@ -103,7 +103,8 @@
   // mention trail it in the default order, so a layout may be partial.
   let sections: Section[]
   // the stage panel the "Mark complete" button lands on once the application is ready for workflow - the last
-  // stage in lifecycle order, whatever order the layout displays the panels in
+  // blocking stage in lifecycle order, whatever order the layout displays the panels in. Non-blocking stages are
+  // never advanced, so a program with no blocking stage leaves this undefined and the button stays on the last review panel
   let lastStageKey: string | undefined
   // it's not enough to show an indicator for the prompt's requirement status; since we only show the prompt
   // once, we need to show the highest indicator for any requirement that uses this prompt. So if two requirements
@@ -184,7 +185,7 @@
     // a panel with nothing to show is dropped rather than rendered as an empty header. Stage panels are the
     // exception: they carry the advance/return controls and a deliberate "nothing to answer, you may advance" state
     sections = ordered.filter(s => (!!s.requirements[0]?.workflowStage) || s.requirements.some(hasDisplayablePrompts))
-    lastStageKey = [...blockingStages, ...nonBlockingStages].pop()?.key
+    lastStageKey = blockingStages.at(-1)?.key
   }
   $: applicationStatusTags = getApplicationStatusInfo(application.status, appRequest.phase, appRequest.closedAt, application.rescindedStatus).map(info => ({ label: info.label, type: info.color }))
   $: loading = false

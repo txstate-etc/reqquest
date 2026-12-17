@@ -28,7 +28,7 @@
   type ApplicationRequirement = (typeof appRequest)['applications'][number]['requirements'][number]
 
   export let sections: { key: string, title: string, requirements: ApplicationRequirement[] }[]
-  /** the stage panel that gets the blocking-workflow "Mark complete" button once the application is ready for workflow */
+  /** the blocking stage panel that gets the "Mark complete" button once the application is ready for workflow; never a non-blocking stage, and undefined leaves the button on the last review panel */
   export let lastStageKey: string | undefined = undefined
   export let promptIndicator: Record<string, any>
   export let promptStatusReasons: Record<string, StatusReason[]> = {}
@@ -361,14 +361,18 @@
   $: disabledSections = new Set(sections.filter(section => isSectionDisabled(application, section)).map(section => section.key))
 
   $: readyForWorkflow = !application.nextWorkflowStage && application.phase === 'READY_FOR_WORKFLOW' ? lastStageKey : undefined
-  // otherwise the button sits on the last non-stage panel on the page, wherever the layout put it
-  $: latestWorkflow = readyForWorkflow ?? sections.filter(section => section.requirements.every(r => !r.workflowStage?.key)).pop()?.key
+  // the last panel of the review itself, wherever the layout put it: not a stage panel, and not one holding only acceptance
+  // requirements, which come after the review and are the applicant's
+  $: lastReviewPanel = sections.filter(section => section.requirements.every(r => !r.workflowStage?.key) &&
+    !section.requirements.every(r => r.type === enumRequirementType.ACCEPTANCE)).pop()?.key
+  // otherwise the button sits on that panel
+  $: latestWorkflow = readyForWorkflow ?? lastReviewPanel
   // the "Complete program tasks" panel counts the prompts on this page carrying the red "Required" dot
   $: requiredAnswerCount = new Set(sections.flatMap(section => section.requirements.flatMap(r => r.prompts.filter(isDisplayablePrompt).map(p => p.key)))
     .filter(key => promptIndicator[key]?.indicator === PromptIndicators.PENDING)).size
   // A program with non-blocking workflow still open in the non-blocking phase is finished there, with completeApplication.
   // Any other program has nothing after its last review or blocking workflow step, so the "Complete program tasks" panel
-  // takes over that step: it performs the final advance in place of that section's "Mark complete", and undoes it in place
+  // takes over that step: it performs the final advance in place of that section's "Mark review complete", and undoes it in place
   // of "Edit answers".
   $: selfClosing = !application.completesAfterNonBlocking
   // the advance that lands on REVIEW_COMPLETE
@@ -428,7 +432,7 @@
   // Requirement statuses don't matter here - a disqualified review must be reversible, and the API decides via actions.reverseWorkflow
   $: reverseTarget = application.previousWorkflowStage
     ? sections.find(section => section.requirements[0]?.workflowStage?.key === application.previousWorkflowStage?.key)?.key
-    : sections.filter(section => section.requirements.every(r => !r.workflowStage?.key)).pop()?.key
+    : lastReviewPanel
 
   // the Tasks outline is pinned at the same offset as the right-hand sidebar in ApproveLayout, so the two travel down the page level
   const stickyShellHeader = getContext<UIShellStickyStore | undefined>(UISHELL_STICKY_CONTEXT) ?? writable({ height: 0 })
@@ -655,7 +659,8 @@
     {#if !section.requirements.every(r => r.type === enumRequirementType.PREQUAL) && ((application.actions?.advanceWorkflow && !finalAdvance) || (application.actions?.reverseWorkflow && !finalReverse))}
       <div class="flex justify-end mt-8">
         {#if application.actions?.advanceWorkflow && !finalAdvance && (application.workflowStage?.key ? application.workflowStage?.key === section.requirements[0]?.workflowStage?.key : section.key === latestWorkflow)}
-          <Button size="small" on:click={advanceWorkflow}>Mark complete</Button>
+          <!-- the advance that lands on 'Review complete' releases the result to the applicant, so it is named for that -->
+          <Button size="small" on:click={advanceWorkflow}>{finalToReviewComplete ? 'Mark review complete' : 'Mark complete'}</Button>
         {:else if application.actions?.reverseWorkflow && !finalReverse && section.key === reverseTarget}
           <Button kind='secondary' size="small" on:click={reverseWorkflow}>Edit answers</Button>
         {/if}
