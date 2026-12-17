@@ -1,7 +1,7 @@
 import { DateTime } from 'luxon'
 import { sortby } from 'txstate-utils'
 import { Arg, Ctx, FieldResolver, ID, Int, Mutation, Query, Resolver, Root } from 'type-graphql'
-import { AppRequest, Application, AppRequestService, JsonData, RQContext, ApplicationService, AppRequestFilter, promptRegistry, AppRequestActions, AppRequestApplicableActions, Period, PeriodService, RequirementPromptService, ValidatedAppRequestResponse, AppRequestIndexCategory, IndexValue, AppRequestIndexDestination, IndexCategory, RequirementPrompt, AccessUser, AccessUserService, AppRequestActivity, AppRequestActivityFilters, Pagination, PaginationInfoWithTotalItems, Note, NoteService, AppRequestNoteFilters, countAppRequests, AppRequestApplicantCounts, CorrectionOutstanding, ReclaimOutcome, AppRequestPhase, ApplicationStatusFilter, applicationMatchesStatusFilter } from '../internal.js'
+import { AppRequest, Application, AppRequestService, JsonData, RQContext, ApplicationService, AppRequestFilter, promptRegistry, AppRequestActions, AppRequestApplicableActions, Period, PeriodService, RequirementPromptService, ValidatedAppRequestResponse, AppRequestIndexCategory, IndexValue, AppRequestIndexDestination, IndexCategory, RequirementPrompt, AccessUser, AccessUserService, AppRequestActivity, AppRequestActivityFilters, Pagination, PaginationInfoWithTotalItems, Note, NoteService, AppRequestNoteFilters, countAppRequests, AppRequestApplicantCounts, CorrectionOutstanding, ReclaimOutcome, AppRequestPhase, ApplicationStatusFilter, applicationMatchesStatusFilter, CorrectionRequirement } from '../internal.js'
 
 @Resolver(of => AppRequest)
 export class AppRequestResolver {
@@ -158,11 +158,11 @@ export class AppRequestResolver {
     return await ctx.svc(AppRequestService).requestCorrections(appRequest)
   }
 
-  @Mutation(returns => ValidatedAppRequestResponse, { description: 'Decide whether an applicant answer that a reviewer answer invalidated still has to be corrected. With `required` false the answer stays invalidated, so the correction remains on record, but it no longer holds any application, is not put to the applicant, and drops out of `correctionsOutstanding`; a targeted-corrections release left with nothing in it closes. The decision survives a return to the applicant and a reclaim, and resets to required whenever the invalidation is raised again or cleared. Only while the request is in review.' })
-  async setCorrectionRequired (@Ctx() ctx: RQContext, @Arg('appRequestId', type => ID) appRequestId: string, @Arg('promptKey', { description: 'The key of the invalidated applicant prompt.' }) promptKey: string, @Arg('required') required: boolean) {
+  @Mutation(returns => ValidatedAppRequestResponse, { description: 'Set whether an applicant answer that a reviewer answer invalidated still has to be corrected. With NOT_REQUIRED or NEVER_RECEIVED the answer stays invalidated, so the correction remains on record, but it no longer holds any application, is not put to the applicant, and drops out of `correctionsOutstanding`; a targeted-corrections release left with nothing in it closes. The two differ only in what they record: the reviewer chose not to need the correction, or the applicant never supplied it. The setting survives a return to the applicant and a reclaim, and resets to REQUIRED whenever the invalidation is raised again or cleared. Only while the request is in review.' })
+  async setCorrectionRequirement (@Ctx() ctx: RQContext, @Arg('appRequestId', type => ID) appRequestId: string, @Arg('promptKey', { description: 'The key of the invalidated applicant prompt.' }) promptKey: string, @Arg('requirement', type => CorrectionRequirement) requirement: CorrectionRequirement) {
     const appRequest = await ctx.svc(AppRequestService).findById(appRequestId)
     if (!appRequest) throw new Error('App request not found.')
-    return await ctx.svc(AppRequestService).setCorrectionRequired(appRequest, promptKey, required)
+    return await ctx.svc(AppRequestService).setCorrectionRequirement(appRequest, promptKey, requirement)
   }
 
   @Mutation(returns => ValidatedAppRequestResponse, { description: 'Make an offer on the app request. If all applications are ineligible, or if there are no acceptance requirements, the applications will advance to the non-blocking workflow, or absent that, be marked complete.' })
@@ -340,9 +340,9 @@ export class AppRequestAccessResolver {
     return await ctx.svc(AppRequestService).mayRequestCorrections(appRequest)
   }
 
-  @FieldResolver(returns => Boolean, { description: 'User may decide right now whether an invalidated applicant answer still has to be corrected (`setCorrectionRequired`): they hold the control and the request is in review.' })
-  setCorrectionRequired (@Ctx() ctx: RQContext, @Root() appRequest: AppRequest) {
-    return ctx.svc(AppRequestService).maySetCorrectionRequired(appRequest)
+  @FieldResolver(returns => Boolean, { description: 'User may set right now whether an invalidated applicant answer still has to be corrected (`setCorrectionRequirement`): they hold the control and the request is in review.' })
+  setCorrectionRequirement (@Ctx() ctx: RQContext, @Root() appRequest: AppRequest) {
+    return ctx.svc(AppRequestService).maySetCorrectionRequirement(appRequest)
   }
 
   @FieldResolver(returns => Boolean, { description: 'User is able to see the acceptance UI. i.e. they are the applicant and the request is in the appropriate phase.' })

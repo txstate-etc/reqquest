@@ -681,16 +681,17 @@ class API extends APIBase {
     return this.mutationForDialog(response[phaseChange])
   }
 
-  async setCorrectionRequired (appRequestId: string, promptKey: string, required: boolean) {
+  /** a reviewer's setting for an invalidated applicant answer: still to be corrected, not required, or never received */
+  async setCorrectionRequirement (appRequestId: string, promptKey: string, requirement: 'REQUIRED' | 'NOT_REQUIRED' | 'NEVER_RECEIVED') {
     const response = await this.client.mutation({
-      __name: 'SetCorrectionRequired',
-      setCorrectionRequired: {
-        __args: { appRequestId, promptKey, required },
+      __name: 'SetCorrectionRequirement',
+      setCorrectionRequirement: {
+        __args: { appRequestId, promptKey, requirement },
         success: true,
         messages: { message: true, type: true, arg: true }
       }
     })
-    return this.mutationForDialog(response.setCorrectionRequired)
+    return this.mutationForDialog(response.setCorrectionRequirement)
   }
 
   async reclaimFromApplicant (appRequestId: string, discardChanges?: boolean) {
@@ -1081,7 +1082,7 @@ class API extends APIBase {
           returnToOffer: true,
           returnToReview: true,
           review: true,
-          setCorrectionRequired: true,
+          setCorrectionRequirement: true,
           submit: true
         },
         applicableActions: {
@@ -1176,7 +1177,8 @@ class API extends APIBase {
                 promptKey: true,
                 title: true,
                 requiresReturn: true,
-                required: true
+                requirement: true,
+                applicantNotifiedAt: true
               },
               optOut: true,
               noDisplay: true,

@@ -25,7 +25,8 @@ export interface PromptRow {
   invalidatedReason: string | null
   invalidatedByPromptKey?: string | null
   awaitingCorrection?: 0 | 1
-  correctionRequired?: 0 | 1
+  correctionRequirement?: string | null
+  correctionNotifiedAt?: Date | null
   visibility: PromptVisibility
   workflowStage?: string
   applicationWorkflowStage?: string
@@ -107,20 +108,23 @@ export async function getRequirementPrompts (filter: RequirementPromptFilter, td
   return rows.map(row => new RequirementPrompt(row))
 }
 
+// correctionRequirement goes back to its default (REQUIRED) with every change to the invalidation, in either direction: a reviewer's
+// "not required" or "never received" is a decision about one particular invalidation and does not carry over to the next.
+// correctionNotifiedAt goes with it for the same reason: a new invalidation is one the applicant has not been told about.
 export async function setRequirementPromptValid (prompt: RequirementPrompt, tdb: Queryable = db) {
-  await tdb.update('UPDATE requirement_prompts SET invalidated = 0, invalidatedReason = NULL, invalidatedByPromptKey = NULL, correctionRequired = 1 WHERE appRequestId = ? AND promptKey = ?', [prompt.appRequestInternalId, prompt.key])
+  await tdb.update('UPDATE requirement_prompts SET invalidated = 0, invalidatedReason = NULL, invalidatedByPromptKey = NULL, correctionRequirement = DEFAULT, correctionNotifiedAt = NULL WHERE appRequestId = ? AND promptKey = ?', [prompt.appRequestInternalId, prompt.key])
 }
 
 export async function setRequirementPromptsInvalid (appRequestInternalId: number, invalidateResponses: InvalidatedResponse[], invalidatedByPromptKey: string, tdb: Queryable = db) {
   for (const r of invalidateResponses) {
-    await tdb.update('UPDATE requirement_prompts SET invalidated = 1, invalidatedReason = ?, invalidatedByPromptKey = ?, correctionRequired = 1 WHERE appRequestId = ? AND promptKey = ? AND answered = 1', [r.reason, invalidatedByPromptKey, appRequestInternalId, r.promptKey])
+    await tdb.update('UPDATE requirement_prompts SET invalidated = 1, invalidatedReason = ?, invalidatedByPromptKey = ?, correctionRequirement = DEFAULT, correctionNotifiedAt = NULL WHERE appRequestId = ? AND promptKey = ? AND answered = 1', [r.reason, invalidatedByPromptKey, appRequestInternalId, r.promptKey])
   }
 }
 
 export async function setRequirementPromptsValid (appRequestInternalId: number, promptKeys: string[], tdb: Queryable = db) {
   if (promptKeys.length === 0) return
   const binds: any[] = [appRequestInternalId]
-  await tdb.update(`UPDATE requirement_prompts SET invalidated = 0, invalidatedReason = NULL, invalidatedByPromptKey = NULL, correctionRequired = 1 WHERE appRequestId = ? AND promptKey IN (${tdb.in(binds, promptKeys)})`, binds)
+  await tdb.update(`UPDATE requirement_prompts SET invalidated = 0, invalidatedReason = NULL, invalidatedByPromptKey = NULL, correctionRequirement = DEFAULT, correctionNotifiedAt = NULL WHERE appRequestId = ? AND promptKey IN (${tdb.in(binds, promptKeys)})`, binds)
 }
 
 /**
@@ -197,4 +201,16 @@ export async function getPeriodPrompts (filter: PeriodPromptFilters) {
     SELECT pc.* FROM period_configurations pc
     WHERE (${where.join(' AND ')}) AND definitionKey IN (${db.in(binds, promptRegistry.list().map(d => d.key))})
   `, binds)).map(row => new PeriodPrompt(String(row.periodId), row.definitionKey))
+}
+
+/**
+ * Record that the applicant has now been told about these invalidated answers - by a corrections release or by the
+ * request being returned to them. Only the first time counts, and only for a correction still required of them.
+ * Without promptKeys, every invalidated answer on the request.
+ */
+export async function markCorrectionsNotified (appRequestInternalId: number, promptKeys: string[] | undefined, tdb: Queryable = db) {
+  if (promptKeys && !promptKeys.length) return
+  const binds: any[] = [appRequestInternalId]
+  const keyClause = promptKeys ? ` AND promptKey IN (${tdb.in(binds, promptKeys)})` : ''
+  await tdb.update(`UPDATE requirement_prompts SET correctionNotifiedAt = NOW() WHERE appRequestId = ? AND invalidated = 1 AND correctionNotifiedAt IS NULL AND correctionRequirement = 'REQUIRED'${keyClause}`, binds)
 }

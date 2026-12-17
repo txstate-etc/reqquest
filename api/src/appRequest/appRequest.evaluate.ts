@@ -672,7 +672,7 @@ function resolveRequirement (ctx: EvaluationContext, application: Application, r
   }
 }
 
-// A reviewer can mark an invalidated answer as not needing correction (`correctionRequired` false): it stays invalidated
+// A reviewer can mark an invalidated answer as not needing correction (`correctionRequirement` other than REQUIRED): it stays invalidated
 // for the record and holds nothing. This is the one place that decision takes effect - everything about a hold derives from here.
 function holdsForCorrection (prompt: RequirementPrompt) {
   return prompt.invalidated && prompt.correctionRequired && prompt.visibility !== PromptVisibility.UNREACHABLE

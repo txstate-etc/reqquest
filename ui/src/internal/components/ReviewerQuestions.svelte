@@ -185,10 +185,13 @@
   function focusCorrectionSelect (node: HTMLElement) {
     node.querySelector('select')?.focus()
   }
-  async function setCorrectionRequired (promptKey: string, required: boolean) {
+  type CorrectionRequirement = 'REQUIRED' | 'NOT_REQUIRED' | 'NEVER_RECEIVED'
+  const CORRECTION_REQUIREMENTS: CorrectionRequirement[] = ['REQUIRED', 'NOT_REQUIRED', 'NEVER_RECEIVED']
+  const CORRECTION_REQUIREMENT_LABELS: Record<CorrectionRequirement, string> = { REQUIRED: 'Required', NOT_REQUIRED: 'Not required', NEVER_RECEIVED: 'Never received' }
+  async function setCorrectionRequirement (promptKey: string, requirement: CorrectionRequirement) {
     savingCorrectionRequired = true
     try {
-      const response = await api.setCorrectionRequired(appRequest.id, promptKey, required)
+      const response = await api.setCorrectionRequirement(appRequest.id, promptKey, requirement)
       if (!response.success) {
         toasts.add({ type: 'error', title: 'Action Failed', message: response.messages.map(m => m.message).join('\n') || 'An unknown error occurred.' })
       }
@@ -502,17 +505,19 @@
             {@const disabled = isPromptDisabled(application, section, requirement, prompt)}
             {#snippet correctionRequiredSelect(correction: typeof prompt.correctionsCaused[number], lowercase: boolean)}
               {@const editKey = `${prompt.id}:${correction.promptKey}`}
-              {@const label = correction.required ? 'Required' : 'Not required'}
+              {@const label = CORRECTION_REQUIREMENT_LABELS[correction.requirement]}
               {#if editingCorrectionRequired === editKey && !savingCorrectionRequired}
                 <!-- shown only while choosing: leaving it, Escape, or a choice puts the underlined text back -->
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <span class="corrections-caused-required-edit" use:focusCorrectionSelect
                   on:focusout={() => { if (editingCorrectionRequired === editKey) editingCorrectionRequired = undefined }}
                   on:keydown={e => { if (e.key === 'Escape') editingCorrectionRequired = undefined }}>
-                  <Select class="corrections-caused-required" size="sm" inline hideLabel labelText={CORRECTION_REQUIRED_HINT} selected={correction.required ? 'required' : 'waived'}
-                    on:update={e => { const required = e.detail === 'required'; if (required !== correction.required) { editingCorrectionRequired = undefined; void setCorrectionRequired(correction.promptKey, required) } }}>
-                    <SelectItem value="required" text={lowercase ? 'required' : 'Required'} />
-                    <SelectItem value="waived" text={lowercase ? 'not required' : 'Not required'} />
+                  <Select class="corrections-caused-required" size="sm" inline hideLabel labelText={CORRECTION_REQUIRED_HINT} selected={correction.requirement}
+                    on:update={e => { const requirement = e.detail as CorrectionRequirement; if (requirement !== correction.requirement) { editingCorrectionRequired = undefined; void setCorrectionRequirement(correction.promptKey, requirement) } }}>
+                    <!-- "never received" claims the applicant was asked, so it is offered only once they have been told (the API refuses it otherwise) -->
+                    {#each CORRECTION_REQUIREMENTS.filter(value => value !== 'NEVER_RECEIVED' || correction.applicantNotifiedAt != null || correction.requirement === 'NEVER_RECEIVED') as value (value)}
+                      <SelectItem {value} text={lowercase ? CORRECTION_REQUIREMENT_LABELS[value].toLowerCase() : CORRECTION_REQUIREMENT_LABELS[value]} />
+                    {/each}
                   </Select>
                 </span>
               {:else}
@@ -523,16 +528,20 @@
             {#snippet correctionsCausedNotice()}
               {#if prompt.correctionsCaused.length && !prompt.invalidated}
                 {@const returnSummary = correctionReturnSummary(prompt.correctionsCaused)}
-                {@const anyRequired = prompt.correctionsCaused.some(c => c.required)}
-                {@const mayWaive = !!basicRequestData?.actions.setCorrectionRequired}
+                {@const anyRequired = prompt.correctionsCaused.some(c => c.requirement === 'REQUIRED')}
+                {@const anyNeverReceived = prompt.correctionsCaused.some(c => c.requirement === 'NEVER_RECEIVED')}
+                <!-- what the plain title says when it is not the dropdown: the most pressing state among the questions listed -->
+                {@const plainTitle = returnSummary ? 'Return to applicant required' : `Correction ${anyRequired ? 'required' : anyNeverReceived ? 'never received' : 'not required'} from the applicant`}
+                {@const maySetRequirement = !!basicRequestData?.actions.setCorrectionRequirement}
                 <!-- one question and nothing else to say in the title: the title's own "required" is the dropdown. Otherwise each question gets one. -->
-                {@const titleSelect = mayWaive && prompt.correctionsCaused.length === 1 && !returnSummary}
-                <InlineNotification class="corrections-caused" kind={anyRequired ? 'warning' : 'info'} title={returnSummary ? 'Return to applicant required' : anyRequired ? 'Correction required from the applicant' : 'Correction not required from the applicant'} lowContrast hideCloseButton>
+                {@const titleSelect = maySetRequirement && prompt.correctionsCaused.length === 1 && !returnSummary}
+                <!-- stays a warning for a correction that never came; only "not required" across the board settles it to info -->
+                <InlineNotification class="corrections-caused" kind={anyRequired || anyNeverReceived ? 'warning' : 'info'} title={plainTitle} lowContrast hideCloseButton>
                   <svelte:fragment slot="titleChildren">
                     {#if titleSelect}
                       <span class="corrections-caused-title">Correction {@render correctionRequiredSelect(prompt.correctionsCaused[0], true)} from the applicant</span>
                     {:else}
-                      {returnSummary ? 'Return to applicant required' : anyRequired ? 'Correction required from the applicant' : 'Correction not required from the applicant'}
+                      {plainTitle}
                     {/if}
                   </svelte:fragment>
                   <!-- not a nested dl the page's own dl.prompts styles every dt/dd beneath it -->
@@ -541,11 +550,11 @@
                       <span class="corrections-caused-label">{i > 0 ? '' : prompt.correctionsCaused.length > 1 ? 'Questions' : 'Question'}</span>
                       <div class="corrections-caused-row">
                         <span class="corrections-caused-prompt">{correction.title}</span>
-                        {#if mayWaive && !titleSelect}
+                        {#if maySetRequirement && !titleSelect}
                           {@render correctionRequiredSelect(correction, false)}
-                        {:else if !mayWaive && prompt.correctionsCaused.length > 1}
+                        {:else if !maySetRequirement && prompt.correctionsCaused.length > 1}
                           <!-- no permission to change it: the same words as plain text, no underline, tooltip or label. A single question's state is in the title. -->
-                          <span class="corrections-caused-waived">{correction.required ? 'Required' : 'Not required'}</span>
+                          <span class="corrections-caused-setting">{CORRECTION_REQUIREMENT_LABELS[correction.requirement]}</span>
                         {/if}
                       </div>
                     {/each}

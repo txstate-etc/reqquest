@@ -460,9 +460,9 @@ export function promptsNeedingCorrection<P extends { visibility: PromptVisibilit
 
 
 // what a reviewer is told when an answer of theirs sent back an answer too broad for a targeted correction
-// a correction the reviewer marked "Not required" needs nothing from the applicant, so it never calls for a return.
-export function correctionReturnSummary (corrections: { title: string, requiresReturn: boolean, required: boolean }[]) {
-  const titles = corrections.filter(c => c.requiresReturn && c.required).map(c => c.title)
+// a correction the reviewer marked "not required" or "never received" needs nothing from the applicant, so it never calls for a return.
+export function correctionReturnSummary (corrections: { title: string, requiresReturn: boolean, requirement: string }[]) {
+  const titles = corrections.filter(c => c.requiresReturn && c.requirement === 'REQUIRED').map(c => c.title)
   if (!titles.length) return undefined
   const one = titles.length === 1
   return `${titles.join(', ')} ${one ? 'is' : 'are'} used by more than one requirement, so ${one ? 'it' : 'they'} can't be corrected on ${one ? 'its' : 'their'} own. Return the request to the applicant to have ${one ? 'it' : 'them'} changed.`

@@ -576,9 +576,9 @@ type AppRequestActions {
   review: Boolean!
 
   """
-  User may decide right now whether an invalidated applicant answer still has to be corrected (`setCorrectionRequired`): they hold the control and the request is in review.
+  User may set right now whether an invalidated applicant answer still has to be corrected (`setCorrectionRequirement`): they hold the control and the request is in review.
   """
-  setCorrectionRequired: Boolean!
+  setCorrectionRequirement: Boolean!
 
   """User may submit this app request either as or on behalf of the owner."""
   submit: Boolean!
@@ -1437,6 +1437,11 @@ An answer on the same app request that was invalidated by the answer to this pro
 """
 type CorrectionCaused {
   """
+  When the applicant was first told about this correction, by corrections being released to them or by the request being returned. Null while they have not been told, and NEVER_RECEIVED cannot be set until they have. It outlives the release or the return that set it, and is cleared when the answer is invalidated again.
+  """
+  applicantNotifiedAt: DateTime
+
+  """
   True when the invalidated answer keeps this prompt's own application from advancing. False when that application does not rest on it: an earlier requirement already disqualified the application, or it does not reach the invalidated prompt.
   """
   holdsApplication: Boolean!
@@ -1453,9 +1458,9 @@ type CorrectionCaused {
   reason: String
 
   """
-  False when a reviewer has decided the applicant does not have to correct this answer (see `setCorrectionRequired`). It is still listed so the decision can be seen and undone, but it holds nothing.
+  Whether the applicant still has to correct this answer (see `setCorrectionRequirement`). A correction that is not REQUIRED is still listed, so the decision can be seen and changed, but it holds nothing.
   """
-  required: Boolean!
+  requirement: CorrectionRequirement!
 
   """
   True when the invalidated answer is read by more than one applicant requirement, so it cannot be sent as a targeted correction: the request has to be returned to the applicant for it to change.
@@ -1518,6 +1523,26 @@ type CorrectionOutstanding {
   reason: String
   state: CorrectionState!
   title: String!
+}
+
+"""
+A reviewer's standing decision about an applicant answer that was sent back for correction.
+"""
+enum CorrectionRequirement {
+  """
+  The applicant was asked and the correction never came. It has the same effect as NOT_REQUIRED, and records why the request moved on without it.
+  """
+  NEVER_RECEIVED
+
+  """
+  The reviewer decided the correction is not needed after all. The answer holds nothing and the applicant is not asked about it.
+  """
+  NOT_REQUIRED
+
+  """
+  The applicant has to correct the answer, and until they do it holds every application that reaches it. The default.
+  """
+  REQUIRED
 }
 
 """
@@ -1827,14 +1852,14 @@ type Mutation {
   roleUpdateGrant(grant: AccessRoleGrantUpdate!, grantId: ID!, validateOnly: Boolean): AccessRoleValidatedResponse!
 
   """
-  Decide whether an applicant answer that a reviewer answer invalidated still has to be corrected. With `required` false the answer stays invalidated, so the correction remains on record, but it no longer holds any application, is not put to the applicant, and drops out of `correctionsOutstanding`; a targeted-corrections release left with nothing in it closes. The decision survives a return to the applicant and a reclaim, and resets to required whenever the invalidation is raised again or cleared. Only while the request is in review.
+  Set whether an applicant answer that a reviewer answer invalidated still has to be corrected. With NOT_REQUIRED or NEVER_RECEIVED the answer stays invalidated, so the correction remains on record, but it no longer holds any application, is not put to the applicant, and drops out of `correctionsOutstanding`; a targeted-corrections release left with nothing in it closes. The two differ only in what they record: the reviewer chose not to need the correction, or the applicant never supplied it. The setting survives a return to the applicant and a reclaim, and resets to REQUIRED whenever the invalidation is raised again or cleared. Only while the request is in review.
   """
-  setCorrectionRequired(
+  setCorrectionRequirement(
     appRequestId: ID!
 
     """The key of the invalidated applicant prompt."""
     promptKey: String!
-    required: Boolean!
+    requirement: CorrectionRequirement!
   ): ValidatedAppRequestResponse!
 
   """
@@ -2392,9 +2417,9 @@ type RequirementPrompt {
   configurationData: JsonData!
 
   """
-  False when a reviewer has decided this invalidated answer does not have to be corrected. The prompt stays `invalidated`, so the correction remains on record, but it holds no application (`awaitingCorrection` is false) and the applicant is not asked about it. Always true for a prompt that is not invalidated, and goes back to true whenever the invalidation is raised again or cleared.
+  Whether this invalidated answer still has to be corrected. With anything but REQUIRED the prompt stays `invalidated`, so the correction remains on record, but it holds no application (`awaitingCorrection` is false) and the applicant is not asked about it. Always REQUIRED for a prompt that is not invalidated, and goes back to REQUIRED whenever the invalidation is raised again or cleared.
   """
-  correctionRequired: Boolean!
+  correctionRequirement: CorrectionRequirement!
 
   """
   The applicant answers on this app request that the answer to this prompt invalidated and that still await correction (reviewer prompts it invalidated are not listed - they show as invalidated on their own rows), each with whether it keeps this prompt's application from advancing. Empty for anyone not viewing as a reviewer.

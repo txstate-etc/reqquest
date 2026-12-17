@@ -2,7 +2,7 @@ import { BaseService } from '@txstate-mws/graphql-server'
 import { OneToManyLoader, PrimaryKeyLoader } from 'dataloader-factory'
 import { equal, Cache } from 'txstate-utils'
 import {
-  AppRequestService, ApplicationRequirement, AuthService, Prompt, RequirementPrompt, promptRegistry,
+  AppRequestService, ApplicationRequirement, AuthService, Prompt, RequirementPrompt, CorrectionRequirement, promptRegistry,
   getRequirementPrompts, ValidatedAppRequestResponse, getPeriodPrompts, PeriodPrompt,
   requirementRegistry, AppRequestStatusDB, AppRequest, updateAppRequestData, getAppRequests,
   getAppRequestData, appRequestTransaction, recordAppRequestActivity, appConfig, AppRequestData,
@@ -351,7 +351,7 @@ export class RequirementPromptService extends AuthService<RequirementPrompt> {
     const applications = await this.svc(ApplicationService).findByAppRequest(appRequest)
     const corrections = new Map<string, CorrectionCaused>()
     for (const row of caused) {
-      if (!corrections.has(row.key)) corrections.set(row.key, { promptKey: row.key, title: row.title, reason: row.invalidatedReason, holdsApplication: false, otherProgramsHeld: [], requiresReturn: !correctsInPlace(row.key), required: row.correctionRequired })
+      if (!corrections.has(row.key)) corrections.set(row.key, { promptKey: row.key, title: row.title, reason: row.invalidatedReason, holdsApplication: false, otherProgramsHeld: [], requiresReturn: !correctsInPlace(row.key), requirement: row.correctionRequirement, applicantNotifiedAt: row.correctionNotifiedAt })
       if (!row.awaitingCorrection) continue
       const correction = corrections.get(row.key)!
       if (row.applicationInternalId === prompt.applicationInternalId) correction.holdsApplication = true
@@ -453,7 +453,8 @@ export class RequirementPromptService extends AuthService<RequirementPrompt> {
     newPrompt.invalidatedReason = undefined
     newPrompt.invalidatedByPromptKey = undefined
     newPrompt.awaitingCorrection = false
-    newPrompt.correctionRequired = true
+    newPrompt.correctionRequirement = CorrectionRequirement.REQUIRED
+    newPrompt.correctionNotifiedAt = undefined
     return newPrompt
   }
 

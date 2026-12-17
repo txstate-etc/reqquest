@@ -8,7 +8,7 @@ import { clone, isNotBlank, omit, stringify } from 'txstate-utils'
 import {
   ApplicationPhase, ApplicationRescindedStatus, ApplicationStatus, AppRequest, AppRequestActivity, AppRequestActivityFilters, AppRequestFilter,
   AppRequestPhase, AppRequestStatus, evaluateAppRequest, getApplications, getPeriodWorkflowStages, Pagination, PaginationInfoWithTotalItems, promptRegistry,
-  RQContext, type AppRequestData, advanceWorkflow, RequirementType, clearIneligiblePreSubmit, clearWorkflowStages, snapshotIneligiblePreSubmit, ReclaimOutcome
+  RQContext, type AppRequestData, advanceWorkflow, RequirementType, clearIneligiblePreSubmit, clearWorkflowStages, snapshotIneligiblePreSubmit, ReclaimOutcome, CorrectionRequirement, markCorrectionsNotified
 } from '../internal.js'
 
 /**
@@ -384,6 +384,8 @@ export async function appRequestReturnToApplicant (appRequestId: number, dataVer
     const where = dataVersion != null ? ' AND dataVersion = ?' : ''
     const binds: any[] = [AppRequestPhase.STARTED, appRequestId]
     if (dataVersion != null) binds.push(dataVersion)
+    // a return puts every outstanding correction in front of the applicant; stamped first so the snapshot carries it
+    await markCorrectionsNotified(appRequestId, undefined, db)
     await snapshotAppRequest(appRequestId, db)
     const updated = await db.update('UPDATE app_requests SET phase = ?, submittedAt = NULL, correctionsRequestedAt = NULL WHERE id = ?' + where, binds)
     if (!updated) throw new Error('Someone else is working on the same request and made changes since you loaded. Reload the page to try again.')
@@ -397,14 +399,14 @@ export function appRequestDataChecksum (data: string | null | undefined) {
   return createHash('sha256').update(stringify(data ? JSON.parse(data) : {})).digest('hex')
 }
 
-// correctionRequired is absent from snapshots written before the column existed, where every correction was required
-interface SnapshotPromptState { promptKey: string, invalidatedReason: string | null, invalidatedByPromptKey: string | null, correctionRequired?: 0 | 1 }
+// correctionRequirement is absent from snapshots written before the column existed, where every correction was required
+interface SnapshotPromptState { promptKey: string, invalidatedReason: string | null, invalidatedByPromptKey: string | null, correctionRequirement?: string | null, correctionNotifiedAt?: string | Date | null }
 interface AppRequestSnapshotRow { data: string | null, dataChecksum: string, submittedAt: Date | null, promptState: string, createdAt: Date }
 
 async function snapshotAppRequest (appRequestId: number, db: Queryable) {
   const row = await db.getrow<{ data: string | null, submittedAt: Date | null }>('SELECT data, submittedAt FROM app_requests WHERE id = ?', [appRequestId])
   if (!row) throw new Error(`AppRequest ${appRequestId} not found`)
-  const promptState = await db.getall<SnapshotPromptState>('SELECT DISTINCT promptKey, invalidatedReason, invalidatedByPromptKey, correctionRequired FROM requirement_prompts WHERE appRequestId = ? AND invalidated = 1', [appRequestId])
+  const promptState = await db.getall<SnapshotPromptState>('SELECT DISTINCT promptKey, invalidatedReason, invalidatedByPromptKey, correctionRequirement, correctionNotifiedAt FROM requirement_prompts WHERE appRequestId = ? AND invalidated = 1', [appRequestId])
   await db.execute(
     'REPLACE INTO app_request_snapshots (appRequestId, data, dataChecksum, submittedAt, promptState, createdAt) VALUES (?, ?, ?, ?, ?, NOW())',
     [appRequestId, row.data, appRequestDataChecksum(row.data), row.submittedAt, JSON.stringify(promptState)]
@@ -443,9 +445,9 @@ export async function appRequestReclaim (appRequestId: number, discardChanges?: 
       await db.update('UPDATE app_requests SET phase = ?, submittedData = data, submittedAt = NOW(), dataVersion = dataVersion + 1 WHERE id = ?', [AppRequestPhase.SUBMITTED, appRequestId])
     } else {
       await db.update('UPDATE app_requests SET phase = ?, data = ?, submittedAt = ?, dataVersion = dataVersion + 1 WHERE id = ?', [AppRequestPhase.SUBMITTED, snapshot.data, snapshot.submittedAt, appRequestId])
-      await db.update('UPDATE requirement_prompts SET invalidated = 0, invalidatedReason = NULL, invalidatedByPromptKey = NULL, correctionRequired = 1 WHERE appRequestId = ?', [appRequestId])
+      await db.update('UPDATE requirement_prompts SET invalidated = 0, invalidatedReason = NULL, invalidatedByPromptKey = NULL, correctionRequirement = ?, correctionNotifiedAt = NULL WHERE appRequestId = ?', [CorrectionRequirement.REQUIRED, appRequestId])
       for (const p of JSON.parse(snapshot.promptState) as SnapshotPromptState[]) {
-        await db.update('UPDATE requirement_prompts SET invalidated = 1, invalidatedReason = ?, invalidatedByPromptKey = ?, correctionRequired = ? WHERE appRequestId = ? AND promptKey = ?', [p.invalidatedReason, p.invalidatedByPromptKey, p.correctionRequired === 0 ? 0 : 1, appRequestId, p.promptKey])
+        await db.update('UPDATE requirement_prompts SET invalidated = 1, invalidatedReason = ?, invalidatedByPromptKey = ?, correctionRequirement = ?, correctionNotifiedAt = ? WHERE appRequestId = ? AND promptKey = ?', [p.invalidatedReason, p.invalidatedByPromptKey, p.correctionRequirement ?? CorrectionRequirement.REQUIRED, p.correctionNotifiedAt ? new Date(p.correctionNotifiedAt) : snapshot.createdAt, appRequestId, p.promptKey])
       }
     }
     const advanced = await enterReview(appRequestId, db)
@@ -453,19 +455,21 @@ export async function appRequestReclaim (appRequestId: number, discardChanges?: 
   })
 }
 
-export async function appRequestRequestCorrections (appRequestId: number) {
+/** `releasedPromptKeys` are the prompts this release puts in front of the applicant, recorded as told about. */
+export async function appRequestRequestCorrections (appRequestId: number, releasedPromptKeys: string[] = []) {
   await appRequestTransaction(appRequestId, async db => {
     const updated = await db.update('UPDATE app_requests SET correctionsRequestedAt = NOW() WHERE id = ? AND phase = ? AND correctionsRequestedAt IS NULL', [appRequestId, AppRequestPhase.SUBMITTED])
     if (!updated) throw new Error('Corrections cannot be requested on this request right now. Reload the page to see its current state.')
+    await markCorrectionsNotified(appRequestId, releasedPromptKeys, db)
     await evaluateAppRequest(appRequestId, db)
   })
 }
 
-export async function appRequestSetCorrectionRequired (appRequestId: number, promptKey: string, required: boolean) {
+export async function appRequestSetCorrectionRequirement (appRequestId: number, promptKey: string, requirement: CorrectionRequirement) {
   await appRequestTransaction(appRequestId, async db => {
     const phase = await db.getval<AppRequestPhase>('SELECT phase FROM app_requests WHERE id = ?', [appRequestId])
     if (phase !== AppRequestPhase.SUBMITTED) throw new Error('This request is no longer in review. Reload the page to see its current state.')
-    await db.update('UPDATE requirement_prompts SET correctionRequired = ? WHERE appRequestId = ? AND promptKey = ? AND invalidated = 1', [required ? 1 : 0, appRequestId, promptKey])
+    await db.update('UPDATE requirement_prompts SET correctionRequirement = ? WHERE appRequestId = ? AND promptKey = ? AND invalidated = 1', [requirement, appRequestId, promptKey])
     await evaluateAppRequest(appRequestId, db)
   })
 }

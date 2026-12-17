@@ -1,3 +1,4 @@
+import { DateTime } from 'luxon'
 import { Field, ID, InputType, ObjectType, registerEnumType } from 'type-graphql'
 import { ApplicationPhase, AppRequestPhase, AppRequestStatusDB, PromptDefinitionProcessed, promptRegistry, PromptRow, RequirementStatus, RequirementType } from '../internal.js'
 import { JsonData } from '../internal.js'
@@ -62,6 +63,21 @@ export class Prompt {
   authorizationKeys?: Record<string, string[]>
 }
 
+export enum CorrectionRequirement {
+  REQUIRED = 'REQUIRED',
+  NOT_REQUIRED = 'NOT_REQUIRED',
+  NEVER_RECEIVED = 'NEVER_RECEIVED'
+}
+registerEnumType(CorrectionRequirement, {
+  name: 'CorrectionRequirement',
+  description: 'A reviewer\'s standing decision about an applicant answer that was sent back for correction.',
+  valuesConfig: {
+    [CorrectionRequirement.REQUIRED]: { description: 'The applicant has to correct the answer, and until they do it holds every application that reaches it. The default.' },
+    [CorrectionRequirement.NOT_REQUIRED]: { description: 'The reviewer decided the correction is not needed after all. The answer holds nothing and the applicant is not asked about it.' },
+    [CorrectionRequirement.NEVER_RECEIVED]: { description: 'The applicant was asked and the correction never came. It has the same effect as NOT_REQUIRED, and records why the request moved on without it.' }
+  }
+})
+
 @ObjectType({ description: 'A RequestPrompt is an instance of a Prompt on a particular request. Once the user has answered the prompt, it contains the answer and the prompt status on that request.' })
 export class RequirementPrompt extends Prompt {
   constructor (row: PromptRow) {
@@ -89,7 +105,8 @@ export class RequirementPrompt extends Prompt {
     this.invalidatedReason = row.invalidatedReason ?? undefined
     this.invalidatedByPromptKey = row.invalidatedByPromptKey ?? undefined
     this.awaitingCorrection = !!row.awaitingCorrection
-    this.correctionRequired = row.correctionRequired !== 0
+    this.correctionNotifiedAt = row.correctionNotifiedAt ? DateTime.fromJSDate(row.correctionNotifiedAt) : undefined
+    this.correctionRequirement = (row.correctionRequirement as CorrectionRequirement | null | undefined) ?? CorrectionRequirement.REQUIRED
     this.visibility = row.visibility
     this.moot = !!row.moot
     this.locked = !!row.locked
@@ -122,7 +139,8 @@ export class RequirementPrompt extends Prompt {
       invalidatedReason: prompt.invalidatedReason ?? null,
       invalidatedByPromptKey: prompt.invalidatedByPromptKey ?? null,
       awaitingCorrection: prompt.awaitingCorrection ? 1 : 0,
-      correctionRequired: prompt.correctionRequired ? 1 : 0,
+      correctionRequirement: prompt.correctionRequirement,
+      correctionNotifiedAt: prompt.correctionNotifiedAt?.toJSDate() ?? null,
       visibility: prompt.visibility,
       applicationPhase: prompt.applicationPhase,
       workflowStage: prompt.workflowStage,
@@ -149,8 +167,16 @@ export class RequirementPrompt extends Prompt {
   @Field({ description: 'True when this prompt is invalidated and that is keeping its application from advancing: the application reaches the prompt under a requirement that still decides its outcome. An invalidated prompt can be false here, when an earlier requirement already disqualified the application or the prompt is not reached in it. Computed by every evaluation, per application, so a prompt shared by several applications is true in each one it holds.' })
   awaitingCorrection: boolean
 
-  @Field({ description: 'False when a reviewer has decided this invalidated answer does not have to be corrected. The prompt stays `invalidated`, so the correction remains on record, but it holds no application (`awaitingCorrection` is false) and the applicant is not asked about it. Always true for a prompt that is not invalidated, and goes back to true whenever the invalidation is raised again or cleared.' })
-  correctionRequired: boolean
+  @Field(type => CorrectionRequirement, { description: 'Whether this invalidated answer still has to be corrected. With anything but REQUIRED the prompt stays `invalidated`, so the correction remains on record, but it holds no application (`awaitingCorrection` is false) and the applicant is not asked about it. Always REQUIRED for a prompt that is not invalidated, and goes back to REQUIRED whenever the invalidation is raised again or cleared.' })
+  correctionRequirement: CorrectionRequirement
+
+  /** when the applicant was first told about this invalidation, by a corrections release or a return to them. Internal: reviewers read it as `CorrectionCaused.applicantNotifiedAt`. */
+  correctionNotifiedAt?: DateTime
+
+  /** the one question evaluation and the correction logic ask of `correctionRequirement` */
+  get correctionRequired () {
+    return this.correctionRequirement === CorrectionRequirement.REQUIRED
+  }
 
   @Field(type => PromptVisibility, { description: 'The visibility of the prompt on the request. This is used to determine whether the prompt should be shown to the user in the UI.' })
   visibility: PromptVisibility
@@ -206,8 +232,11 @@ export class CorrectionCaused {
   @Field({ description: 'True when the invalidated answer is read by more than one applicant requirement, so it cannot be sent as a targeted correction: the request has to be returned to the applicant for it to change.' })
   requiresReturn!: boolean
 
-  @Field({ description: 'False when a reviewer has decided the applicant does not have to correct this answer (see `setCorrectionRequired`). It is still listed so the decision can be seen and undone, but it holds nothing.' })
-  required!: boolean
+  @Field(type => CorrectionRequirement, { description: 'Whether the applicant still has to correct this answer (see `setCorrectionRequirement`). A correction that is not REQUIRED is still listed, so the decision can be seen and changed, but it holds nothing.' })
+  requirement!: CorrectionRequirement
+
+  @Field(type => DateTime, { nullable: true, description: 'When the applicant was first told about this correction, by corrections being released to them or by the request being returned. Null while they have not been told, and NEVER_RECEIVED cannot be set until they have. It outlives the release or the return that set it, and is cleared when the answer is invalidated again.' })
+  applicantNotifiedAt?: DateTime
 }
 
 @InputType()

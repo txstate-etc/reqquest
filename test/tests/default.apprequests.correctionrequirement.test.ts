@@ -5,10 +5,13 @@ import { activityLog } from './corrections.flow.js'
 import { promptMapApplicantQualified } from './default.promptdata.js'
 
 /**
- * A reviewer who sent an applicant answer back for correction can decide the correction is not required after all
- * (`setCorrectionRequired`), for when the applicant never makes it. The answer stays invalidated, so the correction
- * remains on record, but it stops holding its program, is no longer put to the applicant, and the decision survives
- * a return to the applicant and a reclaim. Raising or clearing the invalidation again resets it to required.
+ * A reviewer who sent an applicant answer back for correction can set whether it still has to be corrected
+ * (`setCorrectionRequirement`): REQUIRED, NOT_REQUIRED (the reviewer no longer needs it) or NEVER_RECEIVED (the applicant
+ * never supplied it). Under either of the last two the answer stays invalidated, so the correction remains on record,
+ * but it stops holding its program and is no longer put to the applicant; they differ in what is logged and in the
+ * notice staying a warning for NEVER_RECEIVED. NEVER_RECEIVED is only available once the applicant has been told about
+ * the correction, by a corrections release or a return that showed it to them. The setting survives a return to the applicant and a reclaim, and
+ * raising or clearing the invalidation again resets it to REQUIRED.
  */
 const vaccines = 'other_cats_vaccines_prompt'
 const review = 'vaccine_review_prompt'
@@ -16,18 +19,19 @@ const unsatisfactory = { distemper: { satisfactory: false }, rabies: { satisfact
 const satisfactory = { distemper: { satisfactory: true }, rabies: { satisfactory: true }, felineLeukemia: { satisfactory: true }, felineHIV: { satisfactory: true } }
 
 const setRequiredMutation = `
-  mutation ($appRequestId: ID!, $promptKey: String!, $required: Boolean!) {
-    setCorrectionRequired(appRequestId: $appRequestId, promptKey: $promptKey, required: $required) { success messages { message } }
+  mutation ($appRequestId: ID!, $promptKey: String!, $requirement: CorrectionRequirement!) {
+    setCorrectionRequirement(appRequestId: $appRequestId, promptKey: $promptKey, requirement: $requirement) { success messages { message } }
   }
 `
 
-type Prompt = { id: number, key: string, invalidated: boolean, awaitingCorrection: boolean, correctionRequired: boolean, correctionsCaused: { promptKey: string, required: boolean }[] }
+type Requirement = 'REQUIRED' | 'NOT_REQUIRED' | 'NEVER_RECEIVED'
+type Prompt = { id: number, key: string, invalidated: boolean, awaitingCorrection: boolean, correctionRequirement: Requirement, correctionsCaused: { promptKey: string, requirement: Requirement, applicantNotifiedAt: string | null }[] }
 type State = {
   phase: string
   correctionsRequestedAt: string | null
   awaitingCorrection: boolean
   correctionsOutstanding: { promptKey: string }[]
-  actions: { setCorrectionRequired: boolean, requestCorrections: boolean }
+  actions: { setCorrectionRequirement: boolean, requestCorrections: boolean }
   applications: { programKey: string, awaitingCorrection: boolean }[]
   prompts: Prompt[]
 }
@@ -37,8 +41,8 @@ async function getState (graphql: Graphql, appRequestId: number): Promise<State>
       appRequests(filter: { ids: $ids }) {
         phase correctionsRequestedAt awaitingCorrection
         correctionsOutstanding { promptKey }
-        actions { setCorrectionRequired requestCorrections }
-        applications { programKey awaitingCorrection requirements { prompts { id key invalidated awaitingCorrection correctionRequired correctionsCaused { promptKey required } } } }
+        actions { setCorrectionRequirement requestCorrections }
+        applications { programKey awaitingCorrection requirements { prompts { id key invalidated awaitingCorrection correctionRequirement correctionsCaused { promptKey requirement applicantNotifiedAt } } } }
       }
     }
   `, { ids: [appRequestId] })
@@ -51,18 +55,25 @@ function rows (state: State, key: string) {
   expect(found.length, `${key} should be on the request`).toBeGreaterThan(0)
   return found
 }
-function expectHeld (state: State, held: boolean) {
+/** the request as a reviewer sees it under the given setting: only REQUIRED holds anything */
+function expectRequirement (state: State, requirement: Requirement) {
+  const held = requirement === 'REQUIRED'
   for (const prompt of rows(state, vaccines)) {
-    // the record of the correction never goes away with the decision
+    // the record of the correction never goes away with the setting
     expect(prompt.invalidated).toEqual(true)
-    expect(prompt.correctionRequired).toEqual(held)
+    expect(prompt.correctionRequirement).toEqual(requirement)
     expect(prompt.awaitingCorrection).toEqual(held)
   }
   expect(state.awaitingCorrection).toEqual(held)
   expect(state.applications.some(a => a.awaitingCorrection)).toEqual(held)
   expect(state.correctionsOutstanding.map(c => c.promptKey)).toEqual(held ? [vaccines] : [])
-  expect(rows(state, review)[0].correctionsCaused).toEqual([{ promptKey: vaccines, required: held }])
+  expect(rows(state, review)[0].correctionsCaused).toMatchObject([{ promptKey: vaccines, requirement }])
 }
+/** when the applicant was told about the correction, as the reviewer answer that caused it reports it */
+function notifiedAt (state: State) {
+  return rows(state, review)[0].correctionsCaused[0].applicantNotifiedAt
+}
+
 
 test.describe.serial('A reviewer can continue without a correction the applicant has not made', { tag: '@default' }, () => {
   const stamp = Date.now()
@@ -102,20 +113,24 @@ test.describe.serial('A reviewer can continue without a correction the applicant
 
     await saveReview(suRequest.graphql, unsatisfactory)
     const state = await getState(suRequest.graphql, appRequestId)
-    expectHeld(state, true)
-    expect(state.actions.setCorrectionRequired).toEqual(true)
+    expectRequirement(state, 'REQUIRED')
+    expect(state.actions.setCorrectionRequirement).toEqual(true)
   })
 
   test('Applicant - may not decide it themselves', async ({ applicantRequest }) => {
-    expect((await getState(applicantRequest.graphql, appRequestId)).actions.setCorrectionRequired).toEqual(false)
-    await expectRefused(applicantRequest.graphql, 'setCorrectionRequired', setRequiredMutation, { appRequestId, promptKey: vaccines, required: false })
+    expect((await getState(applicantRequest.graphql, appRequestId)).actions.setCorrectionRequirement).toEqual(false)
+    await expectRefused(applicantRequest.graphql, 'setCorrectionRequirement', setRequiredMutation, { appRequestId, promptKey: vaccines, requirement: 'NOT_REQUIRED' })
   })
 
   test('Reviewer - an answer that is not awaiting correction cannot be switched', async ({ suRequest }) => {
-    await expectRefused(suRequest.graphql, 'setCorrectionRequired', setRequiredMutation, { appRequestId, promptKey: 'other_cats_prompt', required: false })
+    await expectRefused(suRequest.graphql, 'setCorrectionRequirement', setRequiredMutation, { appRequestId, promptKey: 'other_cats_prompt', requirement: 'NEVER_RECEIVED' })
   })
 
-  test('Reviewer - "Not required" in the notice under their answer releases the program', async ({ suRequest, suPage }) => {
+  test('Reviewer - before the applicant is told, only "not required" is offered, and it releases the program', async ({ suRequest, suPage }) => {
+    // nothing has been released or returned, so the applicant cannot have failed to supply it
+    expect(notifiedAt(await getState(suRequest.graphql, appRequestId))).toBeNull()
+    await expectRefused(suRequest.graphql, 'setCorrectionRequirement', setRequiredMutation, { appRequestId, promptKey: vaccines, requirement: 'NEVER_RECEIVED' })
+
     await suPage.goto(`/requests/${appRequestId}/approve/adopt_a_cat_program`)
     const notice = suPage.locator('.corrections-caused')
     const completion = suPage.locator('#complete-program-tasks')
@@ -131,29 +146,27 @@ test.describe.serial('A reviewer can continue without a correction the applicant
     // leaving the dropdown without choosing puts the text back unchanged
     await toggle.click()
     await expect(title.locator('select')).toBeFocused()
+    await expect(title.locator('option')).toHaveText(['required', 'not required'])
     await title.locator('select').press('Escape')
     await expect(title.locator('select')).toHaveCount(0)
     await expect(toggle).toHaveText('required')
 
     await toggle.click()
-    await title.locator('select').selectOption('waived')
-    await expect(notice).toHaveClass(/bx--inline-notification--info/)
-    await expect(notice).not.toContainText('Not told yet')
+    await title.locator('select').selectOption('NOT_REQUIRED')
     await expect(title.locator('select')).toHaveCount(0)
     await expect(title).toHaveText('Correction not required from the applicant')
+    await expect(notice).toHaveClass(/bx--inline-notification--info/)
+    await expect(notice).not.toContainText('Not told yet')
     await expect(completion).not.toContainText('correction by the applicant')
     await expect(suPage.locator('.corrections-outstanding')).toHaveCount(0)
-
-    expectHeld(await getState(suRequest.graphql, appRequestId), false)
-    const log = await activityLog(suRequest.graphql, appRequestId, ['Waived'])
-    expect(log).toHaveLength(1)
-    expect(log[0].description).toContain('Correction: ')
+    expectRequirement(await getState(suRequest.graphql, appRequestId), 'NOT_REQUIRED')
+    expect((await activityLog(suRequest.graphql, appRequestId, ['Marked'])).map(entry => entry.description?.split(':')[0])).toEqual(['Correction not required'])
   })
 
   test('Applicant - is not told about a correction that is not required, in review or once returned', async ({ suRequest, applicantRequest }) => {
     for (const prompt of rows(await getState(applicantRequest.graphql, appRequestId), vaccines)) {
       expect(prompt.invalidated).toEqual(false)
-      expect(prompt.correctionRequired).toEqual(true)
+      expect(prompt.correctionRequirement).toEqual('REQUIRED')
     }
     await expectAction(suRequest.graphql, 'returnToApplicant', requestAction('returnToApplicant'), { appRequestId })
     const returned = await getState(applicantRequest.graphql, appRequestId)
@@ -161,8 +174,8 @@ test.describe.serial('A reviewer can continue without a correction the applicant
     for (const prompt of rows(returned, vaccines)) expect(prompt.invalidated).toEqual(false)
     // only while the request is in review
     const reviewerView = await getState(suRequest.graphql, appRequestId)
-    expect(reviewerView.actions.setCorrectionRequired).toEqual(false)
-    await expectRefused(suRequest.graphql, 'setCorrectionRequired', setRequiredMutation, { appRequestId, promptKey: vaccines, required: true })
+    expect(reviewerView.actions.setCorrectionRequirement).toEqual(false)
+    await expectRefused(suRequest.graphql, 'setCorrectionRequirement', setRequiredMutation, { appRequestId, promptKey: vaccines, requirement: 'REQUIRED' })
   })
 
   test('Reviewer - the decision survives the return and a reclaim', async ({ suRequest }) => {
@@ -171,30 +184,70 @@ test.describe.serial('A reviewer can continue without a correction the applicant
     expect(response.reclaimFromApplicant.success).toEqual(true)
     const state = await getState(suRequest.graphql, appRequestId)
     expect(state.phase).toEqual('SUBMITTED')
-    expectHeld(state, false)
+    expectRequirement(state, 'NOT_REQUIRED')
+    // that return never put the correction in front of the applicant, so it does not count as telling them
+    expect(notifiedAt(state)).toBeNull()
   })
 
   test('Reviewer - switching back to "Required" holds the program again', async ({ suRequest }) => {
-    await expectAction(suRequest.graphql, 'setCorrectionRequired', setRequiredMutation, { appRequestId, promptKey: vaccines, required: true })
-    expectHeld(await getState(suRequest.graphql, appRequestId), true)
+    await expectAction(suRequest.graphql, 'setCorrectionRequirement', setRequiredMutation, { appRequestId, promptKey: vaccines, requirement: 'REQUIRED' })
+    expectRequirement(await getState(suRequest.graphql, appRequestId), 'REQUIRED')
+    expect((await activityLog(suRequest.graphql, appRequestId, ['Marked'])).pop()?.description).toMatch(/^Correction required: /)
   })
 
-  test('Reviewer - not requiring the last released correction closes the release', async ({ suRequest }) => {
+  test('Reviewer - once corrections are released, "never received" is offered; it closes the release and stays a warning', async ({ suRequest, applicantRequest, suPage }) => {
     await expectAction(suRequest.graphql, 'requestCorrections', requestAction('requestCorrections'), { appRequestId })
-    expect((await getState(suRequest.graphql, appRequestId)).correctionsRequestedAt).not.toBeNull()
-    await expectAction(suRequest.graphql, 'setCorrectionRequired', setRequiredMutation, { appRequestId, promptKey: vaccines, required: false })
+    const released = await getState(suRequest.graphql, appRequestId)
+    expect(released.correctionsRequestedAt).not.toBeNull()
+    expect(notifiedAt(released)).not.toBeNull()
+
+    await suPage.goto(`/requests/${appRequestId}/approve/adopt_a_cat_program`)
+    const notice = suPage.locator('.corrections-caused')
+    const title = notice.locator('.corrections-caused-title')
+    await title.getByRole('button', { name: 'Make correction required or not' }).click()
+    await expect(title.locator('option')).toHaveText(['required', 'not required', 'never received'])
+    await title.locator('select').selectOption('NEVER_RECEIVED')
+    await expect(title.locator('select')).toHaveCount(0)
+    await expect(title).toHaveText('Correction never received from the applicant')
+    // the program is released, and the notice stays a warning because the correction never came
+    await expect(notice).toHaveClass(/bx--inline-notification--warning/)
+    await expect(suPage.locator('#complete-program-tasks')).not.toContainText('correction by the applicant')
+    await expect(suPage.locator('.corrections-outstanding')).toHaveCount(0)
+
     const state = await getState(suRequest.graphql, appRequestId)
     expect(state.correctionsRequestedAt).toBeNull()
-    expectHeld(state, false)
+    expectRequirement(state, 'NEVER_RECEIVED')
+    // it outlives the release that set it
+    expect(notifiedAt(state)).not.toBeNull()
+    for (const prompt of rows(await getState(applicantRequest.graphql, appRequestId), vaccines)) expect(prompt.invalidated).toEqual(false)
+    expect((await activityLog(suRequest.graphql, appRequestId, ['Marked'])).pop()?.description).toMatch(/^Correction never received: /)
   })
 
   test('Reviewer - sending the answer back again starts over as required', async ({ suRequest }) => {
     await saveReview(suRequest.graphql, satisfactory)
     for (const prompt of rows(await getState(suRequest.graphql, appRequestId), vaccines)) {
       expect(prompt.invalidated).toEqual(false)
-      expect(prompt.correctionRequired).toEqual(true)
+      expect(prompt.correctionRequirement).toEqual('REQUIRED')
     }
     await saveReview(suRequest.graphql, unsatisfactory)
-    expectHeld(await getState(suRequest.graphql, appRequestId), true)
+    const state = await getState(suRequest.graphql, appRequestId)
+    expectRequirement(state, 'REQUIRED')
+    // a new invalidation is one the applicant has not been told about
+    expect(notifiedAt(state)).toBeNull()
+    await expectRefused(suRequest.graphql, 'setCorrectionRequirement', setRequiredMutation, { appRequestId, promptKey: vaccines, requirement: 'NEVER_RECEIVED' })
+  })
+
+  test('Reviewer - a return that shows the applicant the correction counts, and survives the reclaim that restores it', async ({ suRequest, applicantRequest }) => {
+    await expectAction(suRequest.graphql, 'returnToApplicant', requestAction('returnToApplicant'), { appRequestId })
+    for (const prompt of rows(await getState(applicantRequest.graphql, appRequestId), vaccines)) expect(prompt.invalidated).toEqual(true)
+    // the applicant leaves it uncorrected, so the reclaim restores the returned version from its snapshot
+    const response = await suRequest.graphql<any>('mutation ($appRequestId: ID!) { reclaimFromApplicant(appRequestId: $appRequestId) { success reclaimOutcome } }', { appRequestId })
+    expect(response.errors, JSON.stringify(response.errors)).toBeUndefined()
+    expect(response.reclaimFromApplicant.reclaimOutcome).toEqual('RESTORE_UNCHANGED')
+    const reclaimed = await getState(suRequest.graphql, appRequestId)
+    expectRequirement(reclaimed, 'REQUIRED')
+    expect(notifiedAt(reclaimed)).not.toBeNull()
+    await expectAction(suRequest.graphql, 'setCorrectionRequirement', setRequiredMutation, { appRequestId, promptKey: vaccines, requirement: 'NEVER_RECEIVED' })
+    expectRequirement(await getState(suRequest.graphql, appRequestId), 'NEVER_RECEIVED')
   })
 })

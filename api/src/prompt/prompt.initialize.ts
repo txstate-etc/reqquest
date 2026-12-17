@@ -48,12 +48,16 @@ export const promptMigrations: DatabaseMigration[] = [
     }
   },
   {
-    // correctionRequired: a reviewer may decide an invalidated answer does not have to be corrected. It stays
-    // invalidated, so the record of the correction survives, but it no longer holds any application.
+    // correctionRequirement: a reviewer may decide an invalidated answer does not have to be corrected (NOT_REQUIRED)
+    // or that the correction never came (NEVER_RECEIVED). Either way it stays invalidated, so the record of the
+    // correction survives, but it no longer holds any application.
     id: '20261217000000',
     execute: async (db: Queryable) => {
       const existing = new Set(await db.getvals<string>("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'requirement_prompts'"))
-      if (!existing.has('correctionRequired')) await db.execute('ALTER TABLE requirement_prompts ADD COLUMN correctionRequired TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER awaitingCorrection')
+      if (!existing.has('correctionRequirement')) await db.execute("ALTER TABLE requirement_prompts ADD COLUMN correctionRequirement VARCHAR(20) NOT NULL DEFAULT 'REQUIRED' AFTER awaitingCorrection")
+      // correctionNotifiedAt: when the applicant was first told about this invalidation, by a corrections release or a
+      // return. The request-level dates do not outlive the release or the return, and "never received" needs to know.
+      if (!existing.has('correctionNotifiedAt')) await db.execute('ALTER TABLE requirement_prompts ADD COLUMN correctionNotifiedAt DATETIME NULL AFTER correctionRequirement')
     }
   }
 ]
