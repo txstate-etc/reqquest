@@ -5,7 +5,7 @@
   import Edit from 'carbon-icons-svelte/lib/Edit.svelte'
   import SidePanelOpenFilled from 'carbon-icons-svelte/lib/SidePanelOpenFilled.svelte'
   import { enumPromptVisibility, enumRequirementStatus, enumRequirementType, PromptIndicators, statusReasonsToFeedback, statusReasonsToFieldFeedback, phaseChangeSuccessMessage, type PhaseChangeMutations, type StatusReason } from '@reqquest/ui'
-  import { sharedPromptBlockers, correctionHoldSummary, correctionReturnSummary, DEFAULT_INVALIDATED_REASON, isInlineReviewerEditPrompt, isDisplayablePrompt, hasDisplayablePrompts, RenderDisplayComponent, applicantRequirementTypes, reviewerRequirementTypes, isProgramComplete, api, getApplicationStatusInfo, PromptSaveQueue, type BasicRequestData } from '$internal'
+  import { sharedPromptBlockers, programCorrectionsText, correctionHoldSummary, correctionReturnSummary, DEFAULT_INVALIDATED_REASON, isInlineReviewerEditPrompt, isDisplayablePrompt, hasDisplayablePrompts, RenderDisplayComponent, applicantRequirementTypes, reviewerRequirementTypes, isProgramComplete, api, getApplicationStatusInfo, PromptSaveQueue, type BasicRequestData } from '$internal'
   import { FormInlineNotification, Panel, PanelFormDialog, TagSet, UISHELL_STICKY_CONTEXT, type UIShellStickyStore } from '@txstate-mws/carbon-svelte'
   import { InlineNotification, Tooltip } from 'carbon-components-svelte'
   import { uiRegistry } from '$local';
@@ -344,6 +344,10 @@
       href: group.programKey && question.promptId ? `${resolve(`/requests/${appRequest.id}/approve/${group.programKey}`)}#dt-title-${question.promptId}` : undefined
     }))
   }))
+  // answers the applicant has to correct that hold this program - the same list the notice at the top of the page shows
+  $: completionCorrectionsText = programCorrectionsText(
+    (basicRequestData?.correctionsOutstanding ?? []).filter(c => c.programsHeld.includes(application.title)),
+    basicRequestData?.correctionsRequestedAt != null)
   // arriving from one of those links: the row may not have been rendered when the router looked for the anchor
   afterNavigate(async () => {
     const anchor = decodeURIComponent(window.location.hash.slice(1))
@@ -409,6 +413,7 @@
     state={completionState}
     requiredCount={requiredAnswerCount}
     blockers={completionBlockers}
+    correctionsText={completionCorrectionsText}
     maxHeight="calc(100dvh - {$stickyShellHeader.height}px - 30px)"
   />
 </div>
@@ -563,6 +568,7 @@
   canReopen={selfClosing ? finalReverse : !!application.actions?.reopenApplication}
   requiredCount={requiredAnswerCount}
   blockers={completionBlockers}
+  correctionsText={completionCorrectionsText}
   on:complete={completeProgram}
   on:reopen={editProgram}
 />

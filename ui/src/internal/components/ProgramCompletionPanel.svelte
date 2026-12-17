@@ -17,10 +17,14 @@
   // questions that hold this program back but are answered on another program, grouped by that program.
   export let blockers: { programTitle?: string, questions: { title: string, href?: string }[] }[] = []
 
+  /** the sentence saying answers the applicant has to correct hold this program, shown while it is not ready */
+  export let correctionsText = ''
+
   const dispatch = createEventDispatcher<{ complete: undefined, reopen: undefined }>()
 
   $: shownBlockers = state === 'notready' ? blockers.filter(group => group.questions.length) : []
-  $: ({ heading, detail } = programCompletionText(title, state, requiredCount, shownBlockers.length > 0))
+  $: shownCorrections = state === 'notready' ? correctionsText : ''
+  $: ({ heading, detail } = programCompletionText(title, state, requiredCount, shownBlockers.length > 0 || !!shownCorrections))
 </script>
 
 <Panel title="Complete program tasks">
@@ -29,6 +33,7 @@
     <div class="completion-text">
       <p class="completion-heading">{heading}</p>
       {#if detail}<p class="completion-detail">{detail}</p>{/if}
+      {#if shownCorrections}<p class="completion-detail">{shownCorrections}</p>{/if}
       {#each shownBlockers as group (group.programTitle ?? '')}
         <div class="completion-blockers">
           {#if group.programTitle}

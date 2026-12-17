@@ -131,6 +131,7 @@ test.describe.serial('A targeted correction can reveal or bring back a follow-up
     await expect(notice).toContainText('Waiting on the applicant for corrections')
     await expect(notice).toContainText('Outside Help With Troubleshooting: follow-up question not answered yet')
     await expect(notice).toContainText('The applicant last saved a correction')
+    await expect(reviewerPage.locator('#complete-program-tasks')).toContainText('Waiting on the applicant to correct 1 answer.')
 
     await applicantPage.goto(`/requests/${neverAnswered}/corrections`)
     await expect(applicantPage.getByText('Outside Help With Troubleshooting')).toBeVisible()

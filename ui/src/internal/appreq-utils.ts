@@ -26,7 +26,7 @@ export function isProgramComplete (application: { phase: ApplicationPhase, compl
 
 export type ProgramCompletionState = 'notready' | 'ready' | 'complete'
 
-export function programCompletionText (title: string, state: ProgramCompletionState, requiredCount: number, hasBlockers: boolean) {
+export function programCompletionText (title: string, state: ProgramCompletionState, requiredCount: number, hasOtherExplanation: boolean) {
   const allAnswered = 'All required questions have been answered for this program.'
   switch (state) {
     case 'complete':
@@ -37,11 +37,21 @@ export function programCompletionText (title: string, state: ProgramCompletionSt
       const heading = `${title} is not ready to complete`
       if (requiredCount === 1) return { heading, detail: 'Resolve 1 required question in this program.' }
       if (requiredCount > 1) return { heading, detail: `Resolve ${requiredCount} required questions in this program.` }
-      // the shared questions listed beside it say what is outstanding
-      if (hasBlockers) return { heading, detail: '' }
+      // the shared questions or applicant corrections listed beside it say what is outstanding
+      if (hasOtherExplanation) return { heading, detail: '' }
       return { heading, detail: 'Finish the remaining steps for this program.' }
     }
   }
+}
+
+export function programCorrectionsText (outstanding: { state: string }[], released: boolean) {
+  const count = outstanding.length
+  if (!count) return ''
+  const one = count === 1
+  if (released) return `Waiting on the applicant to correct ${count} ${one ? 'answer' : 'answers'}.`
+  const needs = `${count} ${one ? 'answer needs' : 'answers need'} correction by the applicant`
+  if (outstanding.some(item => item.state === 'NEEDS_RETURN')) return `${needs}. Return the request to the applicant to have ${one ? 'it' : 'them'} changed.`
+  return `${needs}, who has not been asked yet.`
 }
 
  // Return the appRequests with any application that is ineligible because of an applicant requirement stripped out of each one. See `isIneligibleByApplicantRequirement`.

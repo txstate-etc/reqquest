@@ -16,6 +16,8 @@
   export let requiredCount = 0
   /** questions that hold this program back but are answered on another program */
   export let blockers: { programTitle?: string, questions: { title: string, href?: string }[] }[] = []
+  /** the sentence saying answers the applicant has to correct hold this program */
+  export let correctionsText = ''
   export let maxHeight: string | undefined = undefined
 
   const completionHref = '#complete-program-tasks'
@@ -29,7 +31,8 @@
     requiredTotal: tallies[section.key]?.total ?? 0
   }))
   $: sharedCount = state === 'notready' ? blockers.reduce((sum, group) => sum + group.questions.length, 0) : 0
-  $: ({ heading, detail } = programCompletionText(programTitle, state, requiredCount, sharedCount > 0))
+  $: shownCorrections = state === 'notready' ? correctionsText : ''
+  $: ({ heading, detail } = programCompletionText(programTitle, state, requiredCount, sharedCount > 0 || !!shownCorrections))
 </script>
 
 <ProgressOutline
@@ -46,6 +49,7 @@
 >
   <svelte:fragment slot="guidance">
     {detail}
+    {shownCorrections}
     {#if sharedCount}
       Waiting on {sharedCount} shared {sharedCount === 1 ? 'question' : 'questions'} answered on another program.
     {/if}

@@ -87,6 +87,10 @@ test.describe.serial('Reviewer-initiated corrections reach the applicant when th
     await expect(notice).toContainText('Correction required from the applicant')
     await expect(notice).toContainText(`${review.correctionsCaused[0].title}: ${vaccineReason}`)
     await expect(notice).toContainText('Review of Adopt a Cat cannot finish until this is corrected.')
+    // and the panel holding the disabled "Complete program" says the applicant's correction is what it waits on
+    const completion = suPage.locator('#complete-program-tasks')
+    await expect(completion).toContainText('1 answer needs correction by the applicant, who has not been asked yet.')
+    await expect(completion.getByRole('button', { name: 'Complete program' })).toBeDisabled()
   })
 
   test('Applicant - the correction is not shown while the request is still with the reviewer', async ({ applicantRequest, applicantPage }) => {
