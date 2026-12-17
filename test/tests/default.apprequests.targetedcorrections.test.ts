@@ -131,7 +131,8 @@ test.describe.serial('Targeted corrections keep the request in review', { tag: '
     const notice = reviewerPage.locator('.corrections-outstanding')
     await expect(notice).toContainText('Waiting on the applicant for corrections')
     await expect(notice).toContainText('The applicant has not saved anything yet.')
-    await expect(notice).toContainText('not corrected yet')
+    await expect(notice).toContainText('Other Cats Vaccination Records')
+    await expect(notice).not.toContainText('not corrected yet')
   })
 
   test('Applicant - saving the correction hands it back and closes the release', async ({ applicantRequest, reviewerRequest }) => {

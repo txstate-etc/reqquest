@@ -157,7 +157,6 @@ test.describe.serial('A targeted correction can reveal or bring back a follow-up
     await reviewerPage.goto(`/requests/${neverAnswered}/approve/${appmgmt}`)
     await expect(reviewerPage.getByText('Assess Technical Troubleshooting').first()).toBeVisible()
     await expect(reviewerPage.locator('.corrections-caused')).toHaveCount(0)
-    await expect(reviewerPage.getByText('The applicant has not been told yet.')).toHaveCount(0)
   })
 
   test('Applicant - answers the follow-up, then changes their mind before submitting', async ({ applicant2Request }) => {

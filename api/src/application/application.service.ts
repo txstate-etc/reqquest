@@ -1,5 +1,5 @@
 import { OneToManyLoader, PrimaryKeyLoader } from 'dataloader-factory'
-import { rescindApplication, restoreApplication, advanceWorkflow, completeApplication, reopenApplication, isPresubmissionIneligible, nonBlockingSunsetReached, appConfig, Application, ApplicationPhase, ApplicationRescindedStatus, ApplicationStatus, AppRequest, AppRequestPhase, AppRequestService, AppRequestStatus, IneligiblePhases, AppRequestStatusDB, appRequestTransaction, AuthService, evaluateAppRequest, getApplications, PeriodWorkflowStage, programRegistry, ProgramService, reverseWorkflow, ValidatedAppRequestResponse, WorkflowStage } from '../internal.js'
+import { rescindApplication, restoreApplication, advanceWorkflow, completeApplication, reopenApplication, completeRequestIfFinished, AUTO_COMPLETED_REQUEST, isPresubmissionIneligible, nonBlockingSunsetReached, appConfig, Application, ApplicationPhase, ApplicationRescindedStatus, ApplicationStatus, AppRequest, AppRequestPhase, AppRequestService, AppRequestStatus, IneligiblePhases, AppRequestStatusDB, appRequestTransaction, AuthService, evaluateAppRequest, getApplications, PeriodWorkflowStage, programRegistry, ProgramService, reverseWorkflow, ValidatedAppRequestResponse, WorkflowStage } from '../internal.js'
 import { BaseService } from '@txstate-mws/graphql-server'
 import { isBlank } from 'txstate-utils'
 import { applicationPhaseNotifications, applicationBenefitRescindRestoreNotifications } from '../util/notifications.js'
@@ -22,7 +22,6 @@ export const statusVisibleToApplicantPhases = new Set<ApplicationPhase>([
   ApplicationPhase.PREQUAL,
   ApplicationPhase.QUALIFICATION,
   ApplicationPhase.READY_TO_SUBMIT,
-  ApplicationPhase.REVIEW_IN_PROGRESS,
   ApplicationPhase.REVIEW_COMPLETE,
   ApplicationPhase.ACCEPTANCE,
   ApplicationPhase.READY_TO_ACCEPT,
@@ -41,10 +40,14 @@ export const statusVisibleToApplicantPhases = new Set<ApplicationPhase>([
  * no longer computed during non-blocking workflow, which uses READY_TO_COMPLETE, but applications
  * stored before that change may still carry it until they are next evaluated.)
  *
- * An application held for a correction during review is withheld too. Its status is computed from the
- * answers on file, so a reviewer's rejection makes it INELIGIBLE, while the outstanding correction keeps
- * it in REVIEW_IN_PROGRESS, a phase that is otherwise visible. That result is provisional - the applicant
- * is about to be asked to fix the answer behind it - and its reason is written for the reviewer.
+ * REVIEW_IN_PROGRESS is not a visible phase: it only occurs while the request is SUBMITTED and a reviewer
+ * is part-way through the approval questions, so nothing has been decided and the requirements already
+ * answered would otherwise hand the applicant the reviewer's findings one at a time.
+ *
+ * An application held for a correction during review is withheld too, whatever phase it is in. Its status
+ * is computed from the answers on file, so a reviewer's rejection makes it INELIGIBLE while the outstanding
+ * correction keeps it in review. That result is provisional - the applicant is about to be asked to fix
+ * the answer behind it - and its reason is written for the reviewer.
  */
 export function statusVisibleToApplicant (applicationPhase: ApplicationPhase, appRequestPhase: AppRequestPhase, awaitingCorrection = false) {
   if (awaitingCorrection && appRequestPhase === AppRequestPhase.SUBMITTED) return false
@@ -137,6 +140,25 @@ export class ApplicationService extends AuthService<Application> {
     if (this.mayViewAsReviewer(application)) return true
     if (application.appRequestPhase === AppRequestPhase.STARTED) return true
     return statusVisibleToApplicant(application.phase, application.appRequestPhase, application.awaitingCorrection)
+  }
+
+  /**
+   * The status reason as the current user may see it.
+   *
+   * Non-blocking workflow is reviewer-side follow-up and audit: it does not pertain to the applicant, who
+   * never receives anything its requirements say (see RequirementService.removeProperties). Once an
+   * application is evaluated in non-blocking workflow its eligibility is settled, the status carries over,
+   * and the stored reason can only be a non-blocking requirement's - the first failing one or, when none
+   * fails, the first still PENDING - so it is withheld from the applicant in the phases that evaluation
+   * produces. Reviewers keep it, and neither evaluation nor stored state changes.
+   */
+  statusReasonFor (application: Application) {
+    if (!this.maySeeStatusReason(application)) return undefined
+    if (this.mayViewAsReviewer(application)) return application.statusReason
+    if (application.phase === ApplicationPhase.WORKFLOW_NONBLOCKING || application.phase === ApplicationPhase.READY_TO_COMPLETE) return undefined
+    // completed inside non-blocking workflow: the reason is left over from that evaluation until the next one clears it
+    if (application.phase === ApplicationPhase.COMPLETE && application.appRequestPhase !== AppRequestPhase.STARTED && application.appRequestPhase !== AppRequestPhase.SUBMITTED && application.appRequestPhase !== AppRequestPhase.ACCEPTANCE) return undefined
+    return application.statusReason
   }
 
   maySeeIneligiblePhase (application: Application) {
@@ -292,15 +314,18 @@ export class ApplicationService extends AuthService<Application> {
   }
 
   private async changeCompletion (application: Application, action: string, description: string, change: (db: Parameters<Parameters<typeof appRequestTransaction>[1]>[0]) => Promise<void>) {
-    await appRequestTransaction(application.appRequestInternalId, async db => {
+    const requestCompleted = await appRequestTransaction<boolean>(application.appRequestInternalId, async db => {
       await change(db)
       await evaluateAppRequest(application.appRequestInternalId, db)
+      // marking the last program complete finishes the request with it
+      return await completeRequestIfFinished(application.appRequestInternalId, db)
     })
     this.loaders.clear()
     const resp = new ValidatedAppRequestResponse({ success: true, messages: [] })
     resp.appRequest = await this.svc(AppRequestService).findByInternalId(application.appRequestInternalId)
     const newApplication = (await this.findByInternalId(application.internalId))!
     await this.svc(AppRequestService).recordActivity(resp.appRequest!.internalId, action, { description })
+    if (requestCompleted) await this.svc(AppRequestService).recordActivity(resp.appRequest!.internalId, 'Completed', { description: AUTO_COMPLETED_REQUEST })
     if (resp.appRequest?.status !== application.appRequestComputedStatus) await appConfig.hooks?.appRequestStatus?.(this.ctx, resp.appRequest!, application.appRequestComputedStatus)
     if (application.phase !== newApplication.phase) {
       await appConfig.hooks?.applicationPhase?.(this.ctx, resp.appRequest!, newApplication.programKey, application.phase)

@@ -85,8 +85,10 @@ test.describe.serial('Reviewer-initiated corrections reach the applicant when th
     const notice = suPage.locator('.corrections-caused')
     await expect(notice).toHaveCount(1)
     await expect(notice).toContainText('Correction required from the applicant')
-    await expect(notice).toContainText(`${review.correctionsCaused[0].title}: ${vaccineReason}`)
-    await expect(notice).toContainText('Review of Adopt a Cat cannot finish until this is corrected.')
+    await expect(notice.locator('.corrections-caused-prompt')).toHaveText(review.correctionsCaused[0].title)
+    await expect(notice).not.toContainText(vaccineReason)
+    await expect(notice).not.toContainText('Holding')
+    await expect(notice).toContainText('Not told yet')
   })
 
   test('Applicant - the correction is not shown while the request is still with the reviewer', async ({ applicantRequest, applicantPage }) => {

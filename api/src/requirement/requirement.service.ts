@@ -4,7 +4,7 @@ import {
   ApplicationRequirementFilter, PeriodProgramRequirement, getPeriodProgramRequirements,
   PeriodProgramKey, PeriodProgramRequirementKey, PeriodRequirementKey, AppRequest,
   AppRequestService, updatePeriodProgramRequirement, RequirementType,
-  ConfigurationService, statusVisibleToApplicant, RequirementStatus
+  ConfigurationService, statusVisibleToApplicant, RequirementStatus, programRegistry
 } from '../internal.js'
 import { BaseService } from '@txstate-mws/graphql-server'
 
@@ -84,15 +84,17 @@ export class ApplicationRequirementService extends AuthService<ApplicationRequir
   // to everyone who can see the app request, we have a mayViewDetails below to control
   // elevated access like viewing the configuration data
   mayView (requirement: ApplicationRequirement): boolean {
-    // TODO: block applicants from viewing non-blocking workflow requirements
+    // applicants still receive the rows of reviewer requirements, non-blocking workflow included, because their
+    // screens walk them for prompts; removeProperties below is what keeps the reviewer's findings out of them
     if (this.isOwn(requirement)) return true
     return this.hasControl('AppRequest', 'review', requirement.appRequestTags)
   }
 
-  // remove requirement statuses for review requirements
   removeProperties (req: ApplicationRequirement) {
     const redactTitle = this.isOwn(req) && !this.hasControl('AppRequest', 'review_own', req.appRequestTags)
-    const redactStatus = redactTitle && !statusVisibleToApplicant(req.applicationPhase, req.appRequestPhase, req.applicationAwaitingCorrection) && [RequirementType.APPROVAL, RequirementType.WORKFLOW].includes(req.type)
+    const nonBlocking = !!programRegistry.getWorkflowStageByKey(req.workflowStageKey)?.nonBlocking
+    const reviewerType = [RequirementType.PREAPPROVAL, RequirementType.APPROVAL, RequirementType.WORKFLOW].includes(req.type)
+    const redactStatus = redactTitle && (nonBlocking || (reviewerType && !statusVisibleToApplicant(req.applicationPhase, req.appRequestPhase, req.applicationAwaitingCorrection)))
     const ret = redactTitle || redactStatus ? ApplicationRequirement.clone(req) : req
     if (redactTitle) {
       ret.title = ''

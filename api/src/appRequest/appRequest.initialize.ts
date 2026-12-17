@@ -216,5 +216,26 @@ export const appRequestMigrations: DatabaseMigration[] = [
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `)
     }
+  },
+  {
+    // a request in non-blocking workflow now completes with its last application instead of waiting for a
+    // reviewer to finalize it, and the UI no longer offers that step. Complete the ones already waiting, with
+    // the status appRequestComplete would give them (their applications are all COMPLETE already).
+    id: '20261216000000',
+    async execute (db: Queryable) {
+      const hasApplications = await db.getval("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'applications'")
+      if (!hasApplications) return
+      const withStatus = (status: string) => `EXISTS (SELECT 1 FROM applications a WHERE a.appRequestId = ar.id AND a.computedStatus = '${status}')`
+      await db.execute(`
+        UPDATE app_requests ar
+        SET ar.computedStatus = CASE
+            WHEN ${withStatus('ACCEPTED')} THEN ?
+            WHEN ${withStatus('ELIGIBLE')} THEN ?
+            WHEN ${withStatus('REJECTED')} THEN ?
+            ELSE ? END,
+          ar.phase = ?
+        WHERE ar.phase = ? AND ar.computedReadyToComplete = 1 AND ar.closedAt IS NULL
+      `, [AppRequestStatus.ACCEPTED, AppRequestStatus.APPROVED, AppRequestStatus.NOT_ACCEPTED, AppRequestStatus.NOT_APPROVED, AppRequestPhase.COMPLETE, AppRequestPhase.WORKFLOW_NONBLOCKING])
+    }
   }
 ]

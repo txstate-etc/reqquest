@@ -459,16 +459,6 @@ export function promptsNeedingCorrection<P extends { visibility: PromptVisibilit
 }
 
 
-// what a reviewer is told under an answer of theirs that sent other answers back for correction
-export function correctionHoldSummary (corrections: { holdsApplication: boolean, otherProgramsHeld: string[] }[], programTitle: string) {
-  const others = [...new Set(corrections.flatMap(c => c.otherProgramsHeld))]
-  const plural = corrections.length > 1
-  const here = corrections.some(c => c.holdsApplication)
-    ? `Review of ${programTitle} cannot finish until ${plural ? 'these are' : 'this is'} corrected.`
-    : `${plural ? 'These do' : 'This does'} not hold up the review of ${programTitle}.`
-  return others.length ? `${here} Also holding: ${others.join(', ')}.` : here
-}
-
 // what a reviewer is told when an answer of theirs sent back an answer too broad for a targeted correction
 export function correctionReturnSummary (corrections: { title: string, requiresReturn: boolean }[]) {
   const titles = corrections.filter(c => c.requiresReturn).map(c => c.title)

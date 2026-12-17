@@ -7,13 +7,12 @@
    */
   import { InlineNotification } from 'carbon-components-svelte'
   import type { BasicRequestData } from '../api.js'
-  import { DEFAULT_INVALIDATED_REASON } from '../status-utils.js'
   import { longNumericTime } from '../util.js'
 
   export let basicRequestData: NonNullable<BasicRequestData>
 
-  const stateLabels = {
-    NOT_CORRECTED: 'not corrected yet',
+  // NOT_CORRECTED has no label: a listed question is by definition still outstanding, since a corrected one drops off the list
+  const stateLabels: Record<string, string | undefined> = {
     UNANSWERED: 'follow-up question not answered yet',
     NEEDS_CONFIRMATION: 'earlier answer not confirmed yet',
     NEEDS_RETURN: 'needs the request returned to the applicant'
@@ -26,38 +25,31 @@
   $: unsent = !released && outstanding.length > 0 && basicRequestData.applicableActions.requestCorrections
 </script>
 
+{#snippet detail(items: typeof outstanding, showState: boolean)}
+  <!-- the same label/value grid as the notice under a reviewer answer in ReviewerQuestions.svelte -->
+  <div class="corrections-outstanding-detail">
+    <span class="corrections-outstanding-label">{items.length > 1 ? 'Questions' : 'Question'} requiring attention: </span>
+    <div class="corrections-outstanding-item">{items.map(item => showState && stateLabels[item.state] ? `${item.title}: ${stateLabels[item.state]}` : item.title).join(', ')}</div>
+  </div>
+{/snippet}
+
 {#if released}
   <InlineNotification class="corrections-outstanding" kind="info" lowContrast hideCloseButton title="Waiting on the applicant for corrections">
-    <div class="corrections-outstanding-detail">
-      <div>
-        Requested {longNumericTime(basicRequestData.correctionsRequestedAt!)}.
-        {lastSave ? `The applicant last saved a correction ${longNumericTime(lastSave)}.` : 'The applicant has not saved anything yet.'}
-      </div>
-      {#each outstanding as item (item.promptKey)}
-        <div class="corrections-outstanding-item">
-          {item.title}: {stateLabels[item.state]}{item.state === 'NOT_CORRECTED' ? ` (${item.reason ?? DEFAULT_INVALIDATED_REASON})` : ''}. Holding: {item.programsHeld.join(', ')}.
-        </div>
-      {/each}
-      <div>These programs cannot finish review until the applicant responds. You can keep reviewing everything else.</div>
+    {@render detail(outstanding, true)}
+    <div class="corrections-outstanding-note">
+      Requested {longNumericTime(basicRequestData.correctionsRequestedAt!)}.
+      {lastSave ? `The applicant last saved a correction ${longNumericTime(lastSave)}.` : 'The applicant has not saved anything yet.'}
     </div>
   </InlineNotification>
 {:else if needsReturn.length}
   <InlineNotification class="corrections-outstanding" kind="warning" lowContrast hideCloseButton title="Return to applicant required">
-    <div class="corrections-outstanding-detail">
-      {#each needsReturn as item (item.promptKey)}
-        <div class="corrections-outstanding-item">{item.title}. Holding: {item.programsHeld.join(', ')}.</div>
-      {/each}
-      <div>{needsReturn.length === 1 ? 'This answer is' : 'These answers are'} used by more than one requirement, so {needsReturn.length === 1 ? 'it' : 'they'} cannot be sent as a targeted correction. Choose "Return to applicant" under actions to have the applicant change {needsReturn.length === 1 ? 'it' : 'them'}.</div>
-    </div>
+    {@render detail(needsReturn, false)}
+    <div class="corrections-outstanding-note">{needsReturn.length === 1 ? 'This answer is' : 'These answers are'} used by more than one requirement, so {needsReturn.length === 1 ? 'it' : 'they'} cannot be sent as a targeted correction. Choose "Return to applicant" under Reviewer Actions to have the applicant change {needsReturn.length === 1 ? 'it' : 'them'}.</div>
   </InlineNotification>
 {:else if unsent}
   <InlineNotification class="corrections-outstanding" kind="warning" lowContrast hideCloseButton title="Corrections have not been sent to the applicant">
-    <div class="corrections-outstanding-detail">
-      {#each outstanding as item (item.promptKey)}
-        <div class="corrections-outstanding-item">{item.title}. Holding: {item.programsHeld.join(', ')}.</div>
-      {/each}
-      <div>Choose "Request corrections from applicant" under actions when you are ready. The applicant will be able to change only these answers, and the request stays in review.</div>
-    </div>
+    {@render detail(outstanding, false)}
+    <div class="corrections-outstanding-note">Choose "Request corrections from applicant" under Reviewer Actions when you are ready. The applicant will be able to change only these answers, and the request stays in review.</div>
   </InlineNotification>
 {/if}
 
@@ -66,14 +58,23 @@
     max-width: none;
     margin-top: 0;
   }
-  /* the notification lays its text out in a wrapping row; the details take a row of their own under the title */
   .corrections-outstanding-detail {
     flex-basis: 100%;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 1rem;
+    row-gap: 0.25rem;
+    margin-top: 0.25rem;
     font-size: 0.875rem;
     line-height: 1.4;
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
-    margin-top: 0.25rem;
+  }
+  .corrections-outstanding-label {
+    color: var(--cds-text-secondary);
+  }
+  .corrections-outstanding-note {
+    flex-basis: 100%;
+    margin-top: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.4;
   }
 </style>

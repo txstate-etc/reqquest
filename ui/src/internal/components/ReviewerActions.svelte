@@ -2,7 +2,7 @@
   import { toasts } from '@txstate-mws/svelte-components'
   import { confirmationStore } from '@txstate-mws/carbon-svelte'
   import { Loading } from "carbon-components-svelte"
-  import { Button, Select, SelectItem } from 'carbon-components-svelte'
+  import { Button, Select, SelectItem, SelectItemGroup } from 'carbon-components-svelte'
   import { InfoCard, phaseChangeSuccessMessage } from '@reqquest/ui'
   import { phaseChangeMutations, type PhaseChangeMutations } from '@reqquest/ui'
   import { invalidateAll } from '$app/navigation'
@@ -11,7 +11,7 @@
   import { uiRegistry } from '$local'
   import DocumentExport from 'carbon-icons-svelte/lib/DocumentExport.svelte'
   import { exportTitle } from '../appreq-utils.js'
-  import { longNumericTime } from '../util.js'
+  import { longNumericTime, portal } from '../util.js'
   import PrintExport from './PrintExport.svelte'
 
   
@@ -46,22 +46,33 @@
   // `key` is the field on both `actions` (available right now) and `applicableActions` (could ever apply to
   // this user in this period). Not applicable: hidden. Applicable but not available: shown disabled.
   const appRequestWord = uiRegistry.getWord('appRequest').toLowerCase()
-  const appRequestActionOptions: { value: AppRequestAction, text: string, key: keyof NonNullable<BasicRequestData>['applicableActions'] }[] = [
-    { value: 'completeReview', text: 'Initial review complete', key: 'completeReview' },
-    { value: 'completeRequest', text: `Finalize ${appRequestWord} review`, key: 'completeRequest' },
-    { value: 'reopen', text: `Reopen ${appRequestWord}`, key: 'reopen' },
-    { value: 'close', text: `Close ${appRequestWord}`, key: 'close' },
-    { value: 'requestCorrections', text: 'Request corrections from applicant', key: 'requestCorrections' },
-    { value: 'returnToApplicant', text: 'Return to applicant', key: 'returnToApplicant' },
-    { value: 'reclaimFromApplicant', text: 'Reclaim from applicant', key: 'reclaimFromApplicant' },
-    { value: 'returnToOffer', text: 'Return to \'Offer pending\'', key: 'returnToOffer' },
-    { value: 'returnToReview', text: 'Return to \'In review\'', key: 'returnToReview' },
-    { value: 'returnToNonBlocking', text: 'Reactivate review', key: 'returnToNonBlocking' },
-    { value: 'submitAppRequest', text: 'Submit on behalf of applicant', key: 'submit' }
+  // related actions are listed together under a heading, with a divider line between groups; this is the order of the groups
+  const appRequestActionGroups = ['applicant', 'review', 'request'] as const
+  const appRequestActionGroupLabels: Record<typeof appRequestActionGroups[number], string> = {
+    applicant: 'Applicant',
+    review: 'Programs',
+    request: uiRegistry.getWord('appRequest')
+  }
+  const appRequestActionOptions: { value: AppRequestAction, text: string, key: keyof NonNullable<BasicRequestData>['applicableActions'], group: typeof appRequestActionGroups[number] }[] = [
+    { value: 'completeReview', text: 'Complete review', key: 'completeReview', group: 'review' },
+    { value: 'submitAppRequest', text: 'Submit on behalf of applicant', key: 'submit', group: 'applicant' },
+    { value: 'reclaimFromApplicant', text: 'Reclaim from applicant', key: 'reclaimFromApplicant', group: 'applicant' },
+    { value: 'requestCorrections', text: 'Request corrections from applicant', key: 'requestCorrections', group: 'applicant' },
+    { value: 'returnToApplicant', text: 'Return to applicant', key: 'returnToApplicant', group: 'applicant' },
+    { value: 'returnToOffer', text: 'Reopen offer', key: 'returnToOffer', group: 'review' },
+    { value: 'returnToNonBlocking', text: 'Reopen program tasks', key: 'returnToNonBlocking', group: 'review' },
+    { value: 'returnToReview', text: 'Reopen review', key: 'returnToReview', group: 'review' },
+    { value: 'close', text: `Close ${appRequestWord}`, key: 'close', group: 'request' },
+    { value: 'reopen', text: `Reopen ${appRequestWord}`, key: 'reopen', group: 'request' }
   ]
-  $: visibleActions = appRequestActionOptions
-    .filter(o => basicRequestData?.applicableActions[o.key])
-    .map(o => ({ ...o, disabled: !basicRequestData?.actions[o.key] }))
+  // alphabetical inside a group, since the labels follow the project's wording; a group with nothing applicable is skipped
+  $: actionGroups = appRequestActionGroups
+    .map(group => appRequestActionOptions
+      .filter(o => o.group === group && basicRequestData?.applicableActions[o.key])
+      .map(o => ({ ...o, disabled: !basicRequestData?.actions[o.key] }))
+      .sort((a, b) => a.text.localeCompare(b.text)))
+    .filter(options => options.length)
+  $: visibleActions = actionGroups.flat()
 
   let appRequestAction: '' | AppRequestAction = ''
   // a reload can take the chosen action away
@@ -82,6 +93,11 @@
   }
 
   async function appRequestPhaseChange (action: PhaseChangeMutations) {
+    const reopenedPrograms = action === 'returnToNonBlocking'
+      ? (basicRequestData?.applications ?? [])
+          .filter(a => a.completesAfterNonBlocking && a.ineligiblePhase !== 'PREQUAL' && a.ineligiblePhase !== 'QUALIFICATION')
+          .map(a => a.navTitle)
+      : []
     const response = await api.appRequestPhaseChange(requestId, action)
     await invalidateAll()
     loading = false
@@ -94,7 +110,7 @@
     } else {
       toasts.add({
         type: 'success',
-        message: phaseChangeSuccessMessage(action, uiRegistry.getWord('appRequest'))
+        message: phaseChangeSuccessMessage(action, uiRegistry.getWord('appRequest'), reopenedPrograms)
       })
     }
     await invalidateAll()
@@ -235,8 +251,10 @@
   }
 </script>
 
-{#if loading}  
-    <Loading />    
+<!-- on <body>: the sticky sidebar this card sits in is a stacking context, so an overlay left inside it
+     paints underneath the question panels -->
+{#if loading}
+  <div use:portal><Loading /></div>
 {/if}
 
 <PrintExport bind:this={printExport} {uiRegistry} />
@@ -256,8 +274,14 @@
 
     <Select bind:selected={appRequestAction} labelText={`${uiRegistry.getWord('appRequest')} action`} size="sm">
       <SelectItem value="" text="Choose one" />
-      {#each visibleActions as option (option.value)}
-        <SelectItem disabled={option.disabled} value={option.value} text={option.text} />
+      {#each actionGroups as options (options[0].group)}
+        <!-- a native select draws this as a divider line; browsers that do not support it show a plain list -->
+        <hr />
+        <SelectItemGroup label={appRequestActionGroupLabels[options[0].group]}>
+          {#each options as option (option.value)}
+            <SelectItem disabled={option.disabled} value={option.value} text={option.text} />
+          {/each}
+        </SelectItemGroup>
       {/each}
     </Select>
     <Button disabled={!appRequestAction} on:click={onAppRequestAction} size="small" class="[ w-full ]">Update {appRequestWord}</Button>

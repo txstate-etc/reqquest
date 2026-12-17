@@ -21,7 +21,8 @@ const cat = 'adopt_a_cat_program'
 const foster = 'foster_a_pet_program'
 const dogStage = 'approve_reviewer_exercise_exemption_adopt_a_dog_workflow'
 const dogApprovalKeys = ['review_applicant_state_residence_app_req', 'review_applicant_dog_info_app_req', 'review_movie_lover_app_req']
-const everyApprovalKey = [...dogApprovalKeys, 'review_applicant_cat_info_app_req', 'review_applicant_foster_a_pet_info_app_req']
+// the cat program's automated PREAPPROVAL check counts as a reviewer question too, so it is disabled along with the APPROVAL keys
+const everyApprovalKey = [...dogApprovalKeys, 'review_applicant_cat_info_app_req', 'review_applicant_foster_a_pet_info_app_req', 'cat_records_check_preapproval_req']
 // the only requirement of the dog and foster blocking stage; with it disabled the stage has nothing enabled and is skipped
 const blockingStageKey = 'approve_reviewer_exercise_exemption_workflow_req'
 
