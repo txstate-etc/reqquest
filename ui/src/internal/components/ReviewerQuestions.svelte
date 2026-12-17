@@ -535,15 +535,17 @@
                 {@const anyRequired = prompt.correctionsCaused.some(c => c.requirement === 'REQUIRED')}
                 {@const anyNeverReceived = prompt.correctionsCaused.some(c => c.requirement === 'NEVER_RECEIVED')}
                 <!-- what the plain title says when it is not the dropdown: the most pressing state among the questions listed -->
-                {@const plainTitle = returnSummary ? 'Return to applicant required' : `Correction ${anyRequired ? 'required' : anyNeverReceived ? 'never received' : 'not required'} from the applicant`}
+                {@const plainTitle = `Applicant correction ${anyRequired ? 'required' : anyNeverReceived ? 'never received' : 'not required'}`}
                 {@const maySetRequirement = !!basicRequestData?.actions.setCorrectionRequirement}
-                <!-- one question and nothing else to say in the title: the title's own "required" is the dropdown. Otherwise each question gets one. -->
-                {@const titleSelect = maySetRequirement && prompt.correctionsCaused.length === 1 && !returnSummary}
+                <!-- one question: the title's own "required" is the dropdown. Otherwise each question gets one. -->
+                {@const titleSelect = maySetRequirement && prompt.correctionsCaused.length === 1}
+                <!-- told by a corrections release or a return, per question; "Yes" only when that holds for every question listed -->
+                {@const applicantNotified = prompt.correctionsCaused.every(c => c.applicantNotifiedAt != null)}
                 <!-- stays a warning for a correction that never came; only "not required" across the board settles it to info -->
                 <InlineNotification class="corrections-caused" kind={anyRequired || anyNeverReceived ? 'warning' : 'info'} title={plainTitle} lowContrast hideCloseButton>
                   <svelte:fragment slot="titleChildren">
                     {#if titleSelect}
-                      <span class="corrections-caused-title">Correction {@render correctionRequiredSelect(prompt.correctionsCaused[0], true)} from the applicant</span>
+                      <span class="corrections-caused-title">Applicant correction {@render correctionRequiredSelect(prompt.correctionsCaused[0], true)}</span>
                     {:else}
                       {plainTitle}
                     {/if}
@@ -551,7 +553,7 @@
                   <!-- not a nested dl the page's own dl.prompts styles every dt/dd beneath it -->
                   <div class="corrections-caused-detail">
                     {#each prompt.correctionsCaused as correction, i (correction.promptKey)}
-                      <span class="corrections-caused-label">{i > 0 ? '' : prompt.correctionsCaused.length > 1 ? 'Questions' : 'Question'}</span>
+                      <span class="corrections-caused-label">{i > 0 ? '' : prompt.correctionsCaused.length > 1 ? 'Applicant questions:' : 'Applicant question:'}</span>
                       <div class="corrections-caused-row">
                         <span class="corrections-caused-prompt">{correction.title}</span>
                         {#if maySetRequirement && !titleSelect}
@@ -562,10 +564,8 @@
                         {/if}
                       </div>
                     {/each}
-                    {#if anyRequired}
-                      <span class="corrections-caused-label">Applicant</span>
-                      <div>{returnSummary ? 'Must be returned to correct' : basicRequestData?.correctionsRequestedAt ? 'Asked to correct' : 'Not told yet'}</div>
-                    {/if}
+                    <span class="corrections-caused-label">Applicant notified:</span>
+                    <div class="corrections-caused-notified">{applicantNotified ? 'Yes' : 'No'}</div>
                   </div>
                   {#if returnSummary}
                     <div class="corrections-caused-note">{returnSummary}</div>

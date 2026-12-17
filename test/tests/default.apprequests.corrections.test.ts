@@ -85,12 +85,13 @@ test.describe.serial('Reviewer-initiated corrections reach the applicant when th
     const notice = suPage.locator('.corrections-caused')
     await expect(notice).toHaveCount(1)
     // su may switch the correction, so the title's "required" is the underlined text that opens the dropdown
-    await expect(notice.locator('.corrections-caused-title')).toHaveText('Correction required from the applicant')
+    await expect(notice.locator('.corrections-caused-title')).toHaveText('Applicant correction required')
     await expect(notice.getByRole('button', { name: 'Make correction required or not' })).toHaveText('required')
     await expect(notice.locator('.corrections-caused-prompt')).toHaveText(review.correctionsCaused[0].title)
     await expect(notice).not.toContainText(vaccineReason)
     await expect(notice).not.toContainText('Holding')
-    await expect(notice).toContainText('Not told yet')
+    await expect(notice.locator('.corrections-caused-label')).toHaveText(['Applicant question:', 'Applicant notified:'])
+    await expect(notice.locator('.corrections-caused-notified')).toHaveText('No')
     // and the panel holding the disabled "Complete program" says the applicant's correction is what it waits on
     const completion = suPage.locator('#complete-program-tasks')
     await expect(completion).toContainText('1 answer needs correction by the applicant, who has not been asked yet.')

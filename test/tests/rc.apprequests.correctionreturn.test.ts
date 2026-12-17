@@ -94,9 +94,9 @@ test.describe.serial('A reviewer who sends back an answer two requirements read 
   test('Reviewer - the screen says the request must be returned', async ({ reviewerPage }) => {
     await reviewerPage.goto(`/requests/${appRequestId}/approve/${program}`)
     const caused = reviewerPage.locator('.corrections-caused')
-    await expect(caused).toContainText('Return to applicant required')
+    await expect(caused).toContainText('Applicant correction required')
     await expect(caused).toContainText('Return the request to the applicant')
-    await expect(caused).not.toContainText('Not told yet')
+    await expect(caused.locator('.corrections-caused-notified')).toHaveText('No')
     await expect(reviewerPage.locator('.corrections-outstanding')).toContainText('Return to applicant required')
     await expect(reviewerPage.locator('#complete-program-tasks')).toContainText('1 answer needs correction by the applicant. Return the request to the applicant to have it changed.')
   })
