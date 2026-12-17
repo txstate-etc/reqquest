@@ -71,6 +71,31 @@ async function finishReview (graphql: Graphql, appRequestId: number) {
   await expectAction(graphql, 'completeReview', requestAction('completeReview'), { appRequestId })
 }
 
+/** Create a request in the seeded 'Period 2', opt out of the given programs, answer everything else and submit. */
+async function submitRequest (adminGraphql: Graphql, applicantGraphql: Graphql, login: string, optOutKeys: string[]) {
+  const { periods } = await adminGraphql<{ periods: { id: string, code: string }[] }>('{ periods { id code } }')
+  const periodId = periods.find(p => p.code === 'Period 2')?.id
+  expect(periodId, 'the rc demo seeds period "Period 2" in testdata.ts').toBeTruthy()
+  const { createAppRequest } = await applicantGraphql<{ createAppRequest: { appRequest: { id: number } | null, messages: { message: string }[] } }>(`
+    mutation ($login: String!, $periodId: ID!) {
+      createAppRequest(login: $login, periodId: $periodId, validateOnly: false) { appRequest { id } messages { message } }
+    }
+  `, { login, periodId })
+  expect(createAppRequest.appRequest, createAppRequest.messages.map(m => m.message).join('; ')).not.toBeNull()
+  const appRequestId = createAppRequest.appRequest!.id
+  await answerAvailable(applicantGraphql, appRequestId, applicantAnswers)
+  const before = await getState(applicantGraphql, appRequestId)
+  for (const key of optOutKeys) {
+    const prompt = before.applications.flatMap(a => a.requirements.flatMap(r => r.prompts)).find(p => p.key === key)!
+    const response = await applicantGraphql<{ updatePrompt?: { success: boolean }, errors?: { message: string }[] }>(updatePromptMutation, { promptId: prompt.id, data: optOut })
+    expect(response.errors, key).toBeUndefined()
+    expect(response.updatePrompt!.success, key).toEqual(true)
+  }
+  await answerAvailable(applicantGraphql, appRequestId, applicantAnswers)
+  await expectAction(applicantGraphql, 'submitAppRequest', requestAction('submitAppRequest'), { appRequestId })
+  return appRequestId
+}
+
 const auditPrompt = (state: State, requirementKey: string, promptKey: string) => requirement(state, swdev, requirementKey).prompts.find(p => p.key === promptKey)!
 /** Either way the reviewer screen offers an edit: the pencil/dialog button, or the prompt's form rendered inline. */
 const editControls = (promptId: number) => `#edit-btn-${promptId}, dd[role="group"][aria-labelledby="dt-title-${promptId}"]`
@@ -82,26 +107,7 @@ test.describe.serial('Non-blocking workflow closes at its sunset phase or when i
   let appRequestId = 0
 
   test('Applicant - apply to software development and operations & infrastructure, and submit', async ({ adminRequest, applicantRequest }) => {
-    const { periods } = await adminRequest.graphql<{ periods: { id: string, code: string }[] }>('{ periods { id code } }')
-    const periodId = periods.find(p => p.code === 'Period 2')?.id
-    expect(periodId, 'the rc demo seeds period "Period 2" in testdata.ts').toBeTruthy()
-    const { createAppRequest } = await applicantRequest.graphql<{ createAppRequest: { appRequest: { id: number } | null, messages: { message: string }[] } }>(`
-      mutation ($login: String!, $periodId: ID!) {
-        createAppRequest(login: $login, periodId: $periodId, validateOnly: false) { appRequest { id } messages { message } }
-      }
-    `, { login: 'applicant', periodId })
-    expect(createAppRequest.appRequest, createAppRequest.messages.map(m => m.message).join('; ')).not.toBeNull()
-    appRequestId = createAppRequest.appRequest!.id
-    await answerAvailable(applicantRequest.graphql, appRequestId, applicantAnswers)
-    const before = await getState(applicantRequest.graphql, appRequestId)
-    for (const key of optOutPromptKeys) {
-      const prompt = before.applications.flatMap(a => a.requirements.flatMap(r => r.prompts)).find(p => p.key === key)!
-      const response = await applicantRequest.graphql<{ updatePrompt?: { success: boolean }, errors?: { message: string }[] }>(updatePromptMutation, { promptId: prompt.id, data: optOut })
-      expect(response.errors, key).toBeUndefined()
-      expect(response.updatePrompt!.success, key).toEqual(true)
-    }
-    await answerAvailable(applicantRequest.graphql, appRequestId, applicantAnswers)
-    await expectAction(applicantRequest.graphql, 'submitAppRequest', requestAction('submitAppRequest'), { appRequestId })
+    appRequestId = await submitRequest(adminRequest.graphql, applicantRequest.graphql, 'applicant', optOutPromptKeys)
   })
 
   test('Reviewer - during review both audit stages have emerged and are editable, in the API and on screen', async ({ reviewerPage, reviewerRequest }) => {
@@ -168,7 +174,16 @@ test.describe.serial('Non-blocking workflow closes at its sunset phase or when i
     await reviewerPage.goto(`/requests/${appRequestId}/approve/${ops}`)
     await expect(reviewerPage.locator('.completion-status').getByText('is ready to complete', { exact: false })).toBeVisible()
     await expect(reviewerPage.getByRole('button', { name: 'Mark complete', exact: true })).toHaveCount(0)
+    // reaching 'Review complete' emails the applicant and releases the result, so it is confirmed first
+    const confirmation = reviewerPage.getByRole('dialog').filter({ hasText: 'The applicant will be emailed' })
     await markComplete(reviewerPage).click()
+    await expect(confirmation).toContainText(`from 'In review' to 'Review complete'`)
+    await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(confirmation).toHaveCount(0)
+    await expect(markComplete(reviewerPage)).toBeEnabled()
+    expect(application(await getState(reviewerRequest.graphql, appRequestId), ops).phase).toEqual('READY_FOR_WORKFLOW')
+    await markComplete(reviewerPage).click()
+    await confirmation.getByRole('button', { name: 'Complete and notify applicant', exact: true }).click()
     await expect(reopen(reviewerPage)).toHaveCount(1)
     await expect(markComplete(reviewerPage)).toHaveCount(0)
     expect(application(await getState(reviewerRequest.graphql, appRequestId), ops).phase).toEqual('REVIEW_COMPLETE')
@@ -233,7 +248,7 @@ test.describe.serial('Non-blocking workflow closes at its sunset phase or when i
     expect(application(state, ops).phase).toEqual('COMPLETE')
   })
 
-  test('Reviewer - once the open audits are answered the program can be marked complete, which locks them and leaves the request waiting', async ({ reviewerPage, reviewerRequest }) => {
+  test('Reviewer - once the open audits are answered the program can be marked complete, which locks them and finalizes the request after a confirmation', async ({ reviewerPage, reviewerRequest }) => {
     await answerAvailable(reviewerRequest.graphql, appRequestId, finalAuditAnswers)
     let state = await getState(reviewerRequest.graphql, appRequestId)
     expect(application(state, swdev).phase).toEqual('READY_TO_COMPLETE')
@@ -248,10 +263,22 @@ test.describe.serial('Non-blocking workflow closes at its sunset phase or when i
     await expect(reopen(reviewerPage)).toHaveCount(0)
     await expect(reviewerPage.locator('.completion-status').getByText('is ready to complete', { exact: false })).toBeVisible()
     await expect(markComplete(reviewerPage)).toBeEnabled()
+    // this is the last program, so completing it completes the request: the reviewer is asked first
+    const confirmation = reviewerPage.getByRole('dialog').filter({ hasText: 'This is the last program' })
     await markComplete(reviewerPage).click()
+    await expect(confirmation).toContainText('finalizes the application')
+    await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(confirmation).toHaveCount(0)
+    await expect(markComplete(reviewerPage)).toBeEnabled()
+    state = await getState(reviewerRequest.graphql, appRequestId)
+    expect(state.phase).toEqual('WORKFLOW_NONBLOCKING')
+    expect(application(state, swdev).phase).toEqual('READY_TO_COMPLETE')
+    await markComplete(reviewerPage).click()
+    await confirmation.getByRole('button', { name: 'Complete and finalize', exact: true }).click()
 
-    await expect(reopen(reviewerPage)).toHaveCount(1)
+    // the request is complete, so the program is reopened through the Actions menu, not its own "Edit program"
     await expect(markComplete(reviewerPage)).toHaveCount(0)
+    await expect(reopen(reviewerPage)).toHaveCount(0)
     await expect(reviewerPage.locator(`#dt-title-${control.id}`)).toHaveCount(1)
     await expect(reviewerPage.locator(editControls(control.id))).toHaveCount(0)
 
@@ -259,14 +286,16 @@ test.describe.serial('Non-blocking workflow closes at its sunset phase or when i
     expect(application(state, swdev).phase).toEqual('COMPLETE')
     expect(auditPrompt(state, controlRequirement, controlPrompt).actions.update).toEqual(false)
     await expectRefused(reviewerRequest.graphql, 'updatePrompt', updatePromptMutation, { promptId: control.id, data: { ok: false } })
-    // marking the last program complete does not complete the request, it only makes that possible
-    expect(state.phase).toEqual('WORKFLOW_NONBLOCKING')
-    expect(state.actions.completeRequest).toEqual(true)
+    // marking the last program complete completes the request with it: there is no separate finalize
+    expect(state.phase).toEqual('COMPLETE')
+    expect(state.actions.completeRequest).toEqual(false)
+    expect(state.actions.returnToNonBlocking).toEqual(true)
   })
 
-  test('Reviewer - reopening the program unlocks only the stages that have not sunset', async ({ reviewerPage, reviewerRequest }) => {
+  test('Reviewer - reopening program tasks unlocks only the stages that have not sunset', async ({ reviewerPage, reviewerRequest }) => {
     await reviewerPage.goto(`/requests/${appRequestId}/approve/${swdev}`)
-    await reopen(reviewerPage).click()
+    await reviewerPage.getByLabel('Application action').selectOption({ label: 'Reopen program tasks' })
+    await reviewerPage.getByRole('button', { name: 'Update application', exact: true }).click()
     await expect(markComplete(reviewerPage)).toBeEnabled()
 
     const state = await getState(reviewerRequest.graphql, appRequestId)
@@ -283,10 +312,52 @@ test.describe.serial('Non-blocking workflow closes at its sunset phase or when i
   test('Reviewer - with every program complete the request completes and everything stays locked', async ({ reviewerRequest }) => {
     let state = await getState(reviewerRequest.graphql, appRequestId)
     await expectAction(reviewerRequest.graphql, 'completeApplication', applicationAction('completeApplication'), { applicationId: application(state, swdev).id })
-    await expectAction(reviewerRequest.graphql, 'completeRequest', requestAction('completeRequest'), { appRequestId })
     state = await getState(reviewerRequest.graphql, appRequestId)
     expect(state.phase).toEqual('COMPLETE')
     for (const app of state.applications) expect(app.actions.reopenApplication, app.programKey).toEqual(false)
     expect(auditPrompt(state, controlRequirement, controlPrompt).actions.update).toEqual(false)
+  })
+})
+
+/**
+ * Operations & infrastructure's only non-blocking stage has sunset by the time non-blocking workflow begins, so a
+ * request for that program alone has nothing to do there: it completes as soon as its review does. "Reopen program
+ * tasks" would reopen nothing, so it is not the way back - review is reopened directly from the completed request.
+ */
+test.describe.serial('A completed request with no non-blocking workflow to reopen returns straight to review', { tag: '@rc' }, () => {
+  let appRequestId = 0
+
+  test('Applicant 2 - apply to operations & infrastructure only, and submit', async ({ adminRequest, applicant2Request }) => {
+    appRequestId = await submitRequest(adminRequest.graphql, applicant2Request.graphql, 'applicant2', [...optOutPromptKeys, 'software_dev_opt_out_prompt'])
+  })
+
+  test('Reviewer - completing the review completes the request, with no stop in non-blocking workflow', async ({ reviewerRequest }) => {
+    await answerAvailable(reviewerRequest.graphql, appRequestId, reviewerAnswers)
+    await finishReview(reviewerRequest.graphql, appRequestId)
+    const state = await getState(reviewerRequest.graphql, appRequestId)
+    expect(state.phase).toEqual('COMPLETE')
+    for (const app of state.applications) expect(app.phase, app.programKey).toEqual('COMPLETE')
+    expect(state.actions.completeRequest).toEqual(false)
+  })
+
+  test('Reviewer - nothing would reopen, so program tasks cannot be reopened and review can be, directly', async ({ reviewerRequest }) => {
+    let state = await getState(reviewerRequest.graphql, appRequestId)
+    expect(state.actions.returnToNonBlocking).toEqual(false)
+    await expectRefused(reviewerRequest.graphql, 'returnToNonBlocking', requestAction('returnToNonBlocking'), { appRequestId })
+    expect(state.actions.returnToReview).toEqual(true)
+    await expectAction(reviewerRequest.graphql, 'returnToReview', requestAction('returnToReview'), { appRequestId })
+    state = await getState(reviewerRequest.graphql, appRequestId)
+    expect(state.phase).toEqual('SUBMITTED')
+    // the program is back with the reviewer, who can finish it again
+    expect(application(state, ops).phase).toEqual('READY_FOR_WORKFLOW')
+    expect(application(state, ops).status).toEqual('ELIGIBLE')
+  })
+
+  test('Reviewer - finishing the review again completes the request again', async ({ reviewerRequest }) => {
+    await finishReview(reviewerRequest.graphql, appRequestId)
+    const state = await getState(reviewerRequest.graphql, appRequestId)
+    expect(state.phase).toEqual('COMPLETE')
+    expect(application(state, ops).phase).toEqual('COMPLETE')
+    expect(state.actions.returnToReview).toEqual(true)
   })
 })

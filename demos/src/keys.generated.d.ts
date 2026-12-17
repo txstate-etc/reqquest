@@ -121,6 +121,7 @@ declare module '@reqquest/api' {
       | 'audit_software_development_non_blocking_show_regular_req2'
       | 'audit_software_development_non_blocking_show_submitted_req'
       | 'audit_software_development_non_blocking_show_submitted_req2'
+      | 'cat_records_check_preapproval_req'
       | 'children_qual_req'
       | 'communication_req'
       | 'confirm_cat_microchip_service_workflow_req'

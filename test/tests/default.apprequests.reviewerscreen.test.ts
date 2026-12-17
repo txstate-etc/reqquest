@@ -180,19 +180,14 @@ test.describe.serial('Reviewer screen panels follow the program\'s reviewSection
 
   // closes the request, so it has to stay at the end of this serial block
   test('Reviewer - Reviewer Actions lists only applicable actions and disables the ones the request state rules out', async ({ reviewerPage, reviewerRequest }) => {
-    const labels: Record<string, string> = {
-      completeReview: 'Initial review complete',
-      completeRequest: 'Finalize application review',
-      reopen: 'Reopen application',
-      close: 'Close application',
-      requestCorrections: 'Request corrections from applicant',
-      returnToApplicant: 'Return to applicant',
-      reclaimFromApplicant: 'Reclaim from applicant',
-      returnToOffer: 'Return to \'Offer pending\'',
-      returnToReview: 'Return to \'In review\'',
-      returnToNonBlocking: 'Reactivate review',
-      submit: 'Submit on behalf of applicant'
-    }
+    // related actions are listed together, alphabetically, under a heading with a divider line before each group
+    const groupLabels = ['Applicant', 'Programs', 'Application']
+    const groups: Record<string, string>[] = [
+      { reclaimFromApplicant: 'Reclaim from applicant', requestCorrections: 'Request corrections from applicant', returnToApplicant: 'Return to applicant', submit: 'Submit on behalf of applicant' },
+      { completeReview: 'Complete review', returnToOffer: 'Reopen offer', returnToNonBlocking: 'Reopen program tasks', returnToReview: 'Reopen review' },
+      { close: 'Close application', reopen: 'Reopen application' }
+    ]
+    const labels: Record<string, string> = Object.assign({}, ...groups)
     const fields = Object.keys(labels).join(' ')
     const query = `query ($ids: [ID!]) { appRequests(filter: { ids: $ids }) { actions { ${fields} } applicableActions { ${fields} } } }`
     type Flags = Record<string, boolean>
@@ -204,6 +199,9 @@ test.describe.serial('Reviewer screen panels follow the program\'s reviewSection
       for (const key of Object.keys(labels)) if (actions[key]) expect(applicableActions[key], key).toEqual(true)
       const applicable = Object.keys(labels).filter(key => applicableActions[key])
       await expect(select.locator('option')).toHaveText(['Choose one', ...applicable.map(key => labels[key])])
+      const shownLabels = groupLabels.filter((_, i) => Object.keys(groups[i]).some(key => applicableActions[key]))
+      await expect(select.locator('hr')).toHaveCount(shownLabels.length)
+      expect(await select.locator('optgroup').evaluateAll(els => els.map(el => (el as HTMLOptGroupElement).label))).toEqual(shownLabels)
       for (const key of applicable) {
         const option = select.locator('option', { hasText: labels[key] })
         if (actions[key]) await expect(option).toBeEnabled()

@@ -12,8 +12,8 @@ import {
   reopenAppRequest, appRequestReturnToApplicant, acceptOffer, ApplicationService, RequirementPromptService,
   AppRequestPhase, appRequestReturnToOffer, appRequestReturnToReview, promptRegistry,
   PaginationInfoWithTotalItems, Pagination, appRequestComplete, appRequestReturnToNonBlocking,
-  countAppRequests, countAppRequestApplicants, getApplications, allApplicationsAutoCompleted, isPresubmissionIneligible, ApplicationPhase, programRegistry,
-  promptInCorrectionSet, correctionNeedsReturn, appRequestRequestCorrections, getLastApplicantSaveSinceRelease, correctionsRequestedActivity, RequirementPromptServiceInternal, MailService,
+  AUTO_COMPLETED_REQUEST, countAppRequests, countAppRequestApplicants, getApplications, allApplicationsAutoCompleted, isPresubmissionIneligible, ApplicationPhase, programRegistry,
+  promptInCorrectionSet, correctionNeedsReturn, correctsInPlace, correctionConfirmOnly, isApplicantCorrectable, appRequestRequestCorrections, getLastApplicantSaveSinceRelease, correctionsRequestedActivity, RequirementPromptServiceInternal, MailService,
   CORRECTION_CONFIRM_REASON, CorrectionState, appRequestReclaim, getReclaimOutcome, ReclaimOutcome, ReclaimNeedsConfirmationError, type Application, type CorrectionOutstanding, type RequirementPrompt
 } from '../internal.js'
 import { applicationPhaseNotifications, appRequestCreatedNotifications, appRequestNotifications } from '../util/notifications.js'
@@ -57,6 +57,16 @@ const activityByAppReqLoader = new OneToManyLoader({
 
 function rowNeedsReturn (p: RequirementPrompt) {
   return correctionNeedsReturn(p, p.requirementStatus, { phase: p.applicationPhase, workflowStageKey: p.applicationWorkflowStage })
+}
+
+function rowInCorrectionSet (p: RequirementPrompt) {
+  return promptInCorrectionSet(p, p.requirementStatus, { phase: p.applicationPhase, workflowStageKey: p.applicationWorkflowStage })
+}
+
+// An invalidated applicant answer too broad to correct in place. The same test RequirementPromptService.getCorrectionsCaused
+// uses for `requiresReturn`, so what a reviewer is told under their answer and what the request reports cannot disagree.
+function rowInvalidatedNeedsReturn (p: RequirementPrompt) {
+  return p.invalidated && isApplicantCorrectable(p.requirementType) && !correctsInPlace(p.key) && !correctionConfirmOnly(p)
 }
 
 export class AppRequestServiceInternal extends BaseService<AppRequest> {
@@ -380,7 +390,16 @@ export class AppRequestService extends AuthService<AppRequest> {
   async correctionSet (appRequest: AppRequest): Promise<RequirementPrompt[]> {
     if (appRequest.phase !== AppRequestPhase.SUBMITTED || this.isClosed(appRequest)) return []
     const prompts = await this.svc(RequirementPromptServiceInternal).findByAppRequest(appRequest)
-    return prompts.filter(p => promptInCorrectionSet(p, p.requirementStatus, { phase: p.applicationPhase, workflowStageKey: p.applicationWorkflowStage }))
+    return prompts.filter(rowInCorrectionSet)
+  }
+
+  // Invalidated answers that need a return but that the correction set leaves out (out of reach, moot, locked or past
+  // review). Reviewer-facing only: they are reported as NEEDS_RETURN and block a targeted release, and change nothing
+  // about what the applicant may save.
+  async returnOnlyRows (appRequest: AppRequest): Promise<RequirementPrompt[]> {
+    if (appRequest.phase !== AppRequestPhase.SUBMITTED || this.isClosed(appRequest)) return []
+    const prompts = await this.svc(RequirementPromptServiceInternal).findByAppRequest(appRequest)
+    return prompts.filter(p => rowInvalidatedNeedsReturn(p) && !rowInCorrectionSet(p))
   }
 
   async mayRequestCorrections (appRequest: AppRequest) {
@@ -390,7 +409,8 @@ export class AppRequestService extends AuthService<AppRequest> {
     if (!this.mayRequestCorrectionsEver(appRequest)) return false
     const set = await this.correctionSet(appRequest)
     // an answer too broad to correct in place needs the request returned, showing the rest would leave its program held anyway
-    return set.length > 0 && !set.some(rowNeedsReturn)
+    if (!set.length || set.some(rowNeedsReturn)) return false
+    return (await this.returnOnlyRows(appRequest)).length === 0
   }
 
   mayViewCorrections (appRequest: AppRequest) {
@@ -400,7 +420,8 @@ export class AppRequestService extends AuthService<AppRequest> {
   async getCorrectionsOutstanding (appRequest: AppRequest): Promise<CorrectionOutstanding[]> {
     if (!this.mayViewAsReviewer(appRequest)) return []
     const rows = await this.correctionSet(appRequest)
-    if (!rows.length) return []
+    const returnOnly = await this.returnOnlyRows(appRequest)
+    if (!rows.length && !returnOnly.length) return []
     const applications = await this.svc(ApplicationService).findByAppRequest(appRequest)
     const outstanding = new Map<string, CorrectionOutstanding>()
     for (const row of rows) {
@@ -416,6 +437,10 @@ export class AppRequestService extends AuthService<AppRequest> {
       }
       const title = applications.find(a => a.internalId === row.applicationInternalId)?.title
       if (title && !entry.programsHeld.includes(title)) entry.programsHeld.push(title)
+    }
+    // these hold no program - that is why they are outside the correction set
+    for (const row of returnOnly) {
+      if (!outstanding.has(row.key)) outstanding.set(row.key, { promptKey: row.key, title: row.title, state: CorrectionState.NEEDS_RETURN, reason: row.invalidatedReason, programsHeld: [] })
     }
     return Array.from(outstanding.values())
   }
@@ -434,25 +459,35 @@ export class AppRequestService extends AuthService<AppRequest> {
     return this.hasControl('AppRequest', 'offer', appRequest.tags)
   }
 
-  mayReturnToOffer (appRequest: AppRequest) {
+  private async hasReopenableNonBlocking (appRequest: AppRequest) {
+    const applicationSvc = this.svc(ApplicationService)
+    const applications = await applicationSvc.raw.findByAppRequest(appRequest)
+    return await someAsync(applications, async a => !isPresubmissionIneligible(a) && await applicationSvc.completesAfterNonBlocking(a))
+  }
+
+  private async mustReopenNonBlockingFirst (appRequest: AppRequest) {
+    if (appRequest.phase !== AppRequestPhase.COMPLETE || !this.isNonBlockingWorkflowPeriod(appRequest.periodId)) return false
+    return await this.hasReopenableNonBlocking(appRequest)
+  }
+
+  async mayReturnToOffer (appRequest: AppRequest) {
     if (this.isClosed(appRequest)) return false
     if (!this.isAcceptancePeriod(appRequest.periodId)) return false
     if (![AppRequestPhase.WORKFLOW_NONBLOCKING, AppRequestPhase.COMPLETE].includes(appRequest.phase)) return false
-    if (appRequest.phase === AppRequestPhase.COMPLETE && this.isNonBlockingWorkflowPeriod(appRequest.periodId)) return false
     if (this.isOwn(appRequest) && !this.hasControl('AppRequest', 'review_own', appRequest.tags)) return false
-    return this.hasControl('AppRequest', 'return', appRequest.tags)
+    if (!this.hasControl('AppRequest', 'return', appRequest.tags)) return false
+    return !await this.mustReopenNonBlockingFirst(appRequest)
   }
 
-  mayReturnToReview (appRequest: AppRequest) {
+  async mayReturnToReview (appRequest: AppRequest) {
     if (this.isClosed(appRequest)) return false
     if (this.isAcceptancePeriod(appRequest.periodId)) return false
     if (![AppRequestPhase.COMPLETE, AppRequestPhase.WORKFLOW_NONBLOCKING, AppRequestPhase.ACCEPTANCE].includes(appRequest.phase)) return false
     // cannot skip over acceptance phase if there is one
     if ([AppRequestPhase.WORKFLOW_NONBLOCKING, AppRequestPhase.COMPLETE].includes(appRequest.phase) && this.isAcceptancePeriod(appRequest.periodId)) return false
-    // cannot skip over non-blocking workflow if there is some
-    if (appRequest.phase === AppRequestPhase.COMPLETE && this.isNonBlockingWorkflowPeriod(appRequest.periodId)) return false
     if (this.isOwn(appRequest) && !this.hasControl('AppRequest', 'review_own', appRequest.tags)) return false
-    return this.hasControl('AppRequest', 'review', appRequest.tags)
+    if (!this.hasControl('AppRequest', 'review', appRequest.tags)) return false
+    return !await this.mustReopenNonBlockingFirst(appRequest)
   }
 
   mayCompleteRequest (appRequest: AppRequest) {
@@ -464,7 +499,7 @@ export class AppRequestService extends AuthService<AppRequest> {
     return this.hasControl('AppRequest', 'review', appRequest.tags)
   }
 
-  mayReturnToNonBlocking (appRequest: AppRequest) {
+  async mayReturnToNonBlocking (appRequest: AppRequest) {
     if (this.isClosed(appRequest)) return false
     if (!this.isNonBlockingWorkflowPeriod(appRequest.periodId)) return false
     // available once the non-blocking workflow is finished, so a reviewer can reopen it to fix an
@@ -472,7 +507,8 @@ export class AppRequestService extends AuthService<AppRequest> {
     const nonBlockingFinished = appRequest.phase === AppRequestPhase.COMPLETE || (appRequest.phase === AppRequestPhase.WORKFLOW_NONBLOCKING && appRequest.readyToComplete)
     if (!nonBlockingFinished) return false
     if (this.isOwn(appRequest) && !this.hasControl('AppRequest', 'review_own', appRequest.tags)) return false
-    return this.hasControl('AppRequest', 'review', appRequest.tags)
+    if (!this.hasControl('AppRequest', 'review', appRequest.tags)) return false
+    return await this.hasReopenableNonBlocking(appRequest)
   }
 
   mayAcceptOffer (appRequest: AppRequest) {
@@ -678,21 +714,30 @@ export class AppRequestService extends AuthService<AppRequest> {
 
   async completeReview (appRequest: AppRequest) {
     const nextPhase = this.reviewCompleteNextPhase(appRequest.periodId)
+    const activity: ActivityEntry[] = [{ action: 'Completed', description: `Review, advanced to ${phaseNames[nextPhase]}` }]
     return await this.phaseChange(appRequest,
       async () => {
         if (!this.mayCompleteReview(appRequest)) throw new Error('You may not complete review of this app request.')
       },
       async () => {
         await appRequestMakeOffer(appRequest.internalId, nextPhase)
+        await this.noteAutoCompleted(appRequest, nextPhase, activity)
       },
-      { action: 'Completed', description: `Review, advanced to ${phaseNames[nextPhase]}` }
+      activity
     )
+  }
+
+  /** entering non-blocking workflow completes the request at once when no program has a stage open there */
+  private async noteAutoCompleted (appRequest: AppRequest, nextPhase: AppRequestPhase, activity: ActivityEntry[]) {
+    if (nextPhase !== AppRequestPhase.WORKFLOW_NONBLOCKING) return
+    const [after] = await getAppRequests({ internalIds: [appRequest.internalId] })
+    if (after?.phase === AppRequestPhase.COMPLETE) activity.push({ action: 'Completed', description: AUTO_COMPLETED_REQUEST })
   }
 
   async returnToReview (appRequest: AppRequest) {
     return await this.phaseChange(appRequest,
       async () => {
-        if (!this.mayReturnToReview(appRequest)) throw new Error('You may not return this app request to the review phase.')
+        if (!await this.mayReturnToReview(appRequest)) throw new Error('You may not return this app request to the review phase.')
       },
       async () => {
         await appRequestReturnToReview(appRequest.internalId)
@@ -704,7 +749,7 @@ export class AppRequestService extends AuthService<AppRequest> {
   async returnToOffer (appRequest: AppRequest) {
     return await this.phaseChange(appRequest,
       async () => {
-        if (!this.mayReturnToOffer(appRequest)) throw new Error('You may not reverse this offer.')
+        if (!await this.mayReturnToOffer(appRequest)) throw new Error('You may not reverse this offer.')
       },
       async () => {
         await appRequestReturnToOffer(appRequest.internalId)
@@ -795,14 +840,16 @@ export class AppRequestService extends AuthService<AppRequest> {
       ? AppRequestPhase.WORKFLOW_NONBLOCKING
       : AppRequestPhase.COMPLETE
 
+    const activity: ActivityEntry[] = [{ action: 'Accepted', description: 'Offer' }]
     return await this.phaseChange(appRequest,
       async () => {
         if (!this.mayAcceptOffer(appRequest)) throw new Error('You may not accept an offer on this app request.')
       },
       async () => {
         await acceptOffer(appRequest.internalId, nextPhase, dataVersion)
+        await this.noteAutoCompleted(appRequest, nextPhase, activity)
       },
-      { action: 'Accepted', description: 'Offer' }
+      activity
     )
   }
 
@@ -821,7 +868,7 @@ export class AppRequestService extends AuthService<AppRequest> {
   async returnToNonBlocking (appRequest: AppRequest) {
     return await this.phaseChange(appRequest,
       async () => {
-        if (!this.mayReturnToNonBlocking(appRequest)) throw new Error('You may not return this app request to non-blocking workflow.')
+        if (!await this.mayReturnToNonBlocking(appRequest)) throw new Error('You may not return this app request to non-blocking workflow.')
       },
       async () => {
         await appRequestReturnToNonBlocking(appRequest.internalId)

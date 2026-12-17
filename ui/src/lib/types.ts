@@ -105,16 +105,20 @@ export const translateMutations = {
   requestCorrections: 'requested corrections from applicant'
 }
 
-export function phaseChangeSuccessMessage (action: PhaseChangeMutations, appRequestWord: string) {
+/** `reopenedPrograms` is only read by `returnToNonBlocking`: the programs whose tasks the action reopened. */
+export function phaseChangeSuccessMessage (action: PhaseChangeMutations, appRequestWord: string, reopenedPrograms: string[] = []) {
+  const reopened = reopenedPrograms.length > 1
+    ? `${reopenedPrograms.slice(0, -1).join(', ')} and ${reopenedPrograms[reopenedPrograms.length - 1]}`
+    : reopenedPrograms[0]
   const messages: Record<PhaseChangeMutations, string> = {
     submitAppRequest: `${appRequestWord} submitted on behalf of applicant.`,
     returnToApplicant: `${appRequestWord} returned to applicant.`,
-    completeReview: 'Initial review complete.',
-    returnToReview: `${appRequestWord} returned to 'In review'.`,
+    completeReview: `${appRequestWord} review completed.`,
+    returnToReview: `${appRequestWord} review reopened.`,
     acceptOffer: 'Offer accepted.',
-    returnToOffer: `${appRequestWord} returned to 'Offer pending'.`,
+    returnToOffer: `${appRequestWord} offer reopened.`,
     completeRequest: `${appRequestWord} review finalized.`,
-    returnToNonBlocking: 'Review reactivated.',
+    returnToNonBlocking: `Program tasks reopened${reopened ? ` for ${reopened}` : ''}. Complete ${reopenedPrograms.length === 1 ? 'the program' : 'each program'} again, then finalize the ${appRequestWord.toLowerCase()} review.`,
     requestCorrections: 'Corrections requested from applicant.'
   }
   return messages[action]

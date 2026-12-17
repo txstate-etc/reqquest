@@ -55,7 +55,7 @@ test.describe.serial('A correction too broad for the targeted flow needs a retur
     const caused = suPage.locator('.corrections-caused')
     await expect(caused).toContainText('Return to applicant required')
     await expect(caused).toContainText('Return the request to the applicant')
-    await expect(caused).not.toContainText('has not been told yet')
+    await expect(caused).not.toContainText('Not told yet')
     await expect(suPage.locator('.corrections-outstanding')).toContainText('Return to applicant required')
   })
 

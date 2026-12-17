@@ -5,8 +5,8 @@
   import Edit from 'carbon-icons-svelte/lib/Edit.svelte'
   import SidePanelOpenFilled from 'carbon-icons-svelte/lib/SidePanelOpenFilled.svelte'
   import { enumPromptVisibility, enumRequirementStatus, enumRequirementType, PromptIndicators, statusReasonsToFeedback, statusReasonsToFieldFeedback, phaseChangeSuccessMessage, type PhaseChangeMutations, type StatusReason } from '@reqquest/ui'
-  import { sharedPromptBlockers, programCorrectionsText, correctionHoldSummary, correctionReturnSummary, DEFAULT_INVALIDATED_REASON, isInlineReviewerEditPrompt, isDisplayablePrompt, hasDisplayablePrompts, RenderDisplayComponent, applicantRequirementTypes, reviewerRequirementTypes, isProgramComplete, api, getApplicationStatusInfo, PromptSaveQueue, type BasicRequestData } from '$internal'
-  import { FormInlineNotification, Panel, PanelFormDialog, TagSet, UISHELL_STICKY_CONTEXT, type UIShellStickyStore } from '@txstate-mws/carbon-svelte'
+  import { sharedPromptBlockers, programCorrectionsText, correctionReturnSummary, isInlineReviewerEditPrompt, isDisplayablePrompt, hasDisplayablePrompts, RenderDisplayComponent, applicantRequirementTypes, reviewerRequirementTypes, isProgramComplete, api, getApplicationStatusInfo, PromptSaveQueue, type BasicRequestData } from '$internal'
+  import { confirmationStore, FormInlineNotification, Panel, PanelFormDialog, TagSet, UISHELL_STICKY_CONTEXT, type UIShellStickyStore } from '@txstate-mws/carbon-svelte'
   import { InlineNotification, Tooltip } from 'carbon-components-svelte'
   import { uiRegistry } from '$local';
   import { Button } from 'carbon-components-svelte'
@@ -206,12 +206,28 @@
     await invalidateAll()
   }
 
+  async function confirmReleaseReview () {
+    const appRequestWord = uiRegistry.getWord('appRequest').toLowerCase()
+    const lines = [`This moves the program from 'In review' to 'Review complete'. The applicant will be emailed, and their dashboard card will show the result of this review.`]
+    if (completesRequestReview) lines.push(`This is the last program in review, so the ${appRequestWord} review will be completed as well.`)
+    return await confirmationStore.confirm(lines.join(' '), { title: `Complete review of "${application.title}"?`, yesText: 'Complete and notify applicant', noText: 'Cancel' })
+  }
+
+  // the request completes with its last program
+  async function confirmFinalizeRequest () {
+    const appRequestWord = uiRegistry.getWord('appRequest').toLowerCase()
+    return await confirmationStore.confirm(
+      `This is the last program, so completing it finalizes the ${appRequestWord}. Its program tasks are then locked; use 'Reopen program tasks' in the Actions menu to edit them again.`,
+      { title: `Complete "${application.title}" and finalize the ${appRequestWord}?`, yesText: 'Complete and finalize', noText: 'Cancel' }
+    )
+  }
+
   async function advanceWorkflow () {
+    if (finalToReviewComplete && !await confirmReleaseReview()) return
     loading = true
     const response = await api.advanceWorkflow(application.id)
     await invalidateAll()
     if (basicRequestData?.actions.completeReview) return await appRequestPhaseChange('completeReview')
-    if (basicRequestData?.actions.completeRequest) return await appRequestPhaseChange('completeRequest')
     loading = false
     if (!response.success) {
       toasts.add({
@@ -249,6 +265,8 @@
   // marking a program complete locks its non-blocking answers, reopening unlocks them. Neither touches the request itself,
   // which waits for its own Complete action, so unlike advanceWorkflow nothing is chained on afterwards.
   async function setProgramComplete (complete: boolean) {
+    // read before the mutation: the reload changes what it is derived from
+    const finalized = complete && finalizesRequest
     loading = true
     const response = complete ? await api.completeApplication(application.id) : await api.reopenApplication(application.id)
     await invalidateAll()
@@ -262,7 +280,7 @@
     } else {
       toasts.add({
         type: 'success',
-        message: complete ? 'Program completed.' : 'Program reopened for editing.'
+        message: finalized ? `Program completed. ${uiRegistry.getWord('appRequest')} finalized.` : complete ? 'Program completed.' : 'Program reopened for editing.'
       })
     }
   }
@@ -326,10 +344,16 @@
   // of "Edit answers".
   $: selfClosing = !application.completesAfterNonBlocking
   // the advance that lands on REVIEW_COMPLETE
-  $: finalAdvance = selfClosing && !!application.actions?.advanceWorkflow && !application.nextWorkflowStage
+  $: finalToReviewComplete = !!application.actions?.advanceWorkflow && !application.nextWorkflowStage
+  $: finalAdvance = selfClosing && finalToReviewComplete
   // a single program with no blocking stages is never advanced: the API offers the request's Complete Review directly
   $: finalCompleteReview = selfClosing && !application.actions?.advanceWorkflow && application.phase === 'READY_FOR_WORKFLOW' &&
     !application.workflowStage && !!basicRequestData?.actions.completeReview
+  $: completesRequestReview = finalCompleteReview || appRequest.applications.every(a => a.id === application.id ||
+    a.phase === 'REVIEW_COMPLETE' || a.phase === 'COMPLETE' || a.ineligiblePhase === 'PREQUAL' || a.ineligiblePhase === 'QUALIFICATION')
+  // marking the last program complete in non-blocking workflow completes the request with it (the API does both)
+  $: finalizesRequest = !selfClosing && application.phase === 'READY_TO_COMPLETE' &&
+    appRequest.applications.every(a => a.id === application.id || a.phase === 'COMPLETE')
   $: finalReverse = selfClosing && application.phase === 'REVIEW_COMPLETE' && !!application.actions?.reverseWorkflow
   let completionState: 'notready' | 'ready' | 'complete'
   $: completionState = isProgramComplete(application)
@@ -357,8 +381,12 @@
   })
 
   async function completeProgram () {
-    if (!selfClosing) return await setProgramComplete(true)
+    if (!selfClosing) {
+      if (finalizesRequest && !await confirmFinalizeRequest()) return
+      return await setProgramComplete(true)
+    }
     if (finalAdvance) return await advanceWorkflow()
+    if (!await confirmReleaseReview()) return
     loading = true
     await appRequestPhaseChange('completeReview')
   }
@@ -451,17 +479,16 @@
               {#if prompt.correctionsCaused.length && !prompt.invalidated}
                 {@const returnSummary = correctionReturnSummary(prompt.correctionsCaused)}
                 <InlineNotification class="corrections-caused" kind="warning" title={returnSummary ? 'Return to applicant required' : 'Correction required from the applicant'} lowContrast hideCloseButton>
+                  <!-- not a nested dl the page's own dl.prompts styles every dt/dd beneath it -->
                   <div class="corrections-caused-detail">
-                    {#each prompt.correctionsCaused as correction (correction.promptKey)}
-                      <div>{correction.title}: {correction.reason ?? DEFAULT_INVALIDATED_REASON}</div>
-                    {/each}
-                    <div>{correctionHoldSummary(prompt.correctionsCaused, application.title)}</div>
-                    {#if returnSummary}
-                      <div>{returnSummary}</div>
-                    {:else}
-                      <div>{basicRequestData?.correctionsRequestedAt ? 'The applicant has been asked to correct this.' : 'The applicant has not been told yet.'}</div>
-                    {/if}
+                    <span class="corrections-caused-label">{prompt.correctionsCaused.length > 1 ? 'Questions' : 'Question'}</span>
+                    <div class="corrections-caused-prompt">{prompt.correctionsCaused.map(c => c.title).join(', ')}</div>
+                    <span class="corrections-caused-label">Applicant</span>
+                    <div>{returnSummary ? 'Must be returned to correct' : basicRequestData?.correctionsRequestedAt ? 'Asked to correct' : 'Not told yet'}</div>
                   </div>
+                  {#if returnSummary}
+                    <div class="corrections-caused-note">{returnSummary}</div>
+                  {/if}
                 </InlineNotification>
               {/if}
             {/snippet}
@@ -690,9 +717,22 @@
     border-bottom: 1px solid var(--cds-border-subtle);
     padding: 1rem 15px;
   }
-  /* the notification lays its text out in a wrapping row; the list of corrections takes a row of its own under the title */
   .corrections-caused-detail {
     flex-basis: 100%;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    column-gap: 1rem;
+    row-gap: 0.25rem;
+    margin-top: 0.25rem;
+    font-size: 0.875rem;
+    line-height: 1.4;
+  }
+  .corrections-caused-label {
+    color: var(--cds-text-secondary);
+  }
+  .corrections-caused-note {
+    flex-basis: 100%;
+    margin-top: 0.5rem;
     font-size: 0.875rem;
     line-height: 1.4;
   }

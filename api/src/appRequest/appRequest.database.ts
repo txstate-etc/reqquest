@@ -501,6 +501,15 @@ export async function appRequestComplete (appRequestId: number, tdb: Queryable =
   await tdb.execute('UPDATE app_requests SET phase = ?, computedStatus = ? WHERE id = ?', [AppRequestPhase.COMPLETE, computedStatus, appRequestId])
 }
 
+export const AUTO_COMPLETED_REQUEST = 'Request automatically: every program complete'
+
+export async function completeRequestIfFinished (appRequestId: number, tdb: Queryable) {
+  const row = await tdb.getrow<{ phase: AppRequestPhase, computedReadyToComplete: 0 | 1, closedAt: Date | null }>('SELECT phase, computedReadyToComplete, closedAt FROM app_requests WHERE id = ?', [appRequestId])
+  if (!row || row.closedAt || row.phase !== AppRequestPhase.WORKFLOW_NONBLOCKING || !row.computedReadyToComplete) return false
+  await appRequestComplete(appRequestId, tdb)
+  return true
+}
+
 export async function restoreAppRequest (appRequestId: number) {
   await db.update('UPDATE app_requests SET phase = ?, data = submittedData WHERE id = ?', [AppRequestPhase.SUBMITTED, appRequestId])
   await evaluateAppRequest(appRequestId)
@@ -563,6 +572,8 @@ export async function acceptOffer (appRequestId: number, nextPhase: AppRequestPh
     }
     await db.update('UPDATE app_requests SET phase = ? WHERE id = ?', [nextPhase, appRequestId])
     await evaluateAppRequest(appRequestId, db)
+    // no program has a non-blocking stage left open, so there is nothing to wait for
+    await completeRequestIfFinished(appRequestId, db)
   })
 }
 

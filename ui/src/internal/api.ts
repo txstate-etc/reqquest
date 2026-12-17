@@ -1026,7 +1026,7 @@ class API extends APIBase {
           promptKey: true,
           title: true,
           state: true,
-          reason: true,
+          // not displayed: narrows the list to the program on screen for the "Complete program tasks" panel
           programsHeld: true
         },
         applicant: {
@@ -1109,6 +1109,7 @@ class API extends APIBase {
           phase: true,
           status: true,
           statusReason: true,
+          ineligiblePhase: true,
           title: true,
           navTitle: true,
           programKey: true,
@@ -1161,9 +1162,6 @@ class API extends APIBase {
               correctionsCaused: {
                 promptKey: true,
                 title: true,
-                reason: true,
-                holdsApplication: true,
-                otherProgramsHeld: true,
                 requiresReturn: true
               },
               optOut: true,

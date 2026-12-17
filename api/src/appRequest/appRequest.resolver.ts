@@ -294,8 +294,8 @@ export class AppRequestAccessResolver {
   }
 
   @FieldResolver(returns => Boolean, { description: 'User may return the app request to the review phase from non-blocking workflow or completion. This does not cover reclaiming an offer - see reverseOffer for that. It also does not cover returning from completion to acceptance - see returnToOffer for that.' })
-  returnToReview (@Ctx() ctx: RQContext, @Root() appRequest: AppRequest) {
-    return ctx.svc(AppRequestService).mayReturnToReview(appRequest)
+  async returnToReview (@Ctx() ctx: RQContext, @Root() appRequest: AppRequest) {
+    return await ctx.svc(AppRequestService).mayReturnToReview(appRequest)
   }
 
   @FieldResolver(returns => Boolean, { description: 'User may finalize the acceptance or denial of the offer. Sends the app request to non-blocking workflow (or completion).' })
@@ -304,18 +304,18 @@ export class AppRequestAccessResolver {
   }
 
   @FieldResolver(returns => Boolean, { description: 'User may return the app request to the acceptance phase from non-blocking workflow or completion.' })
-  returnToOffer (@Ctx() ctx: RQContext, @Root() appRequest: AppRequest) {
-    return ctx.svc(AppRequestService).mayReturnToOffer(appRequest)
+  async returnToOffer (@Ctx() ctx: RQContext, @Root() appRequest: AppRequest) {
+    return await ctx.svc(AppRequestService).mayReturnToOffer(appRequest)
   }
 
-  @FieldResolver(returns => Boolean, { description: 'User may complete the app request. All non-blocking workflow must be complete.' })
+  @FieldResolver(returns => Boolean, { description: 'User may complete the app request. All non-blocking workflow must be complete. Normally never true: the request completes on its own with its last application (completeApplication) or on entering non-blocking workflow with none open, so this only applies to a request left waiting by an older version.' })
   completeRequest (@Ctx() ctx: RQContext, @Root() appRequest: AppRequest) {
     return ctx.svc(AppRequestService).mayCompleteRequest(appRequest)
   }
 
-  @FieldResolver(returns => Boolean, { description: 'User may return to the non-blocking workflow phase from completion.' })
-  returnToNonBlocking (@Ctx() ctx: RQContext, @Root() appRequest: AppRequest) {
-    return ctx.svc(AppRequestService).mayReturnToNonBlocking(appRequest)
+  @FieldResolver(returns => Boolean, { description: 'User may reopen the non-blocking workflow once it is finished (the request is complete, or every program has been marked complete). False when no program has a non-blocking stage left to reopen, since nothing would change.' })
+  async returnToNonBlocking (@Ctx() ctx: RQContext, @Root() appRequest: AppRequest) {
+    return await ctx.svc(AppRequestService).mayReturnToNonBlocking(appRequest)
   }
 
   @FieldResolver(returns => Boolean, { description: 'User is able to see the applicant UI. i.e. they are the applicant and the request is in the appropriate phase.' })

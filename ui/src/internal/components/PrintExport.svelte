@@ -22,6 +22,7 @@
   import type { UIRegistry } from '@reqquest/ui'
   import { api, type AppRequestForExportResponse } from '../api.js'
   import { exportTitle } from '../appreq-utils.js'
+  import { portal } from '../util.js'
   import ApplicationDetailsView from './ApplicationDetailsView.svelte'
 
   export let uiRegistry: UIRegistry
@@ -45,12 +46,6 @@
     details = undefined
   }
 
-  // The container must be a direct child of <body>: that is what lets the print styles drop the
-  // rest of the page with display: none, where hiding it in place would leave blank pages behind.
-  function portal (node: HTMLElement) {
-    document.body.appendChild(node)
-    return { destroy () { node.remove() } }
-  }
 </script>
 
 <svelte:window on:afterprint={onAfterPrint} />

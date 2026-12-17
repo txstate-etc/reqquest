@@ -38,6 +38,7 @@ const adopt_a_cat_program: ProgramDefinition = {
     'owner_cat_allergy_qual_req',
     'owner_cat_microchip_service_qual_req',
     'terms_and_conditions_post_qual_req',
+    'cat_records_check_preapproval_req',
     'review_applicant_state_residence_app_req',
     'review_applicant_cat_info_app_req',
     'review_movie_lover_app_req',

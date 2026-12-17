@@ -30,3 +30,9 @@ export function twoLineDateHtml (iso: string) {
 export function booleanToWord (bool?: boolean) {
   return bool ? 'Yes' : 'No'
 }
+
+// svelte action moving the node to the end of <body>, out of any stacking context or clipping ancestor.
+export function portal (node: HTMLElement) {
+  document.body.appendChild(node)
+  return { destroy () { node.remove() } }
+}

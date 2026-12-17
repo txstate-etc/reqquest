@@ -38,12 +38,13 @@ const timeZone = 'America/Chicago'
 const openDate = '2025-07-01T00:00:00.000-05:00'
 const closeDate = DateTime.now().plus({ days: 1 }).setZone(timeZone).set({ millisecond: 0 }).toISO()
 
-async function createPeriod (graphql: Graphql, code: string) {
+// the rc demo seeds 'Period 1' and 'Period 2' (demos/src/rc/testdata.ts), so these carry on from 3
+async function createPeriod (graphql: Graphql, name: string, code: string) {
   const { createPeriod } = await graphql<{ createPeriod: { period: { id: string } } }>(`
     mutation CreatePeriod($name: String!, $code: String!, $openDate: DateTime!, $closeDate: DateTime!) {
       createPeriod(period: { name: $name, code: $code, openDate: $openDate, closeDate: $closeDate }, validateOnly: false) { period { id } }
     }
-  `, { name: `2025 ${code}`, code, openDate, closeDate })
+  `, { name, code, openDate, closeDate })
   const periodId = String(createPeriod.period.id)
   await graphql('mutation ($periodId: ID!) { markPeriodReviewed(periodId: $periodId) { period { id } } }', { periodId })
   return periodId
@@ -73,7 +74,7 @@ test.describe.serial('A reviewer who sends back an answer two requirements read 
   let appRequestId = 0
 
   test('Applicant - handled incidents, lists tools, joins the rotation, submits', async ({ adminRequest, applicantRequest }) => {
-    const periodId = await createPeriod(adminRequest.graphql, 'INCIDENT_RETURN')
+    const periodId = await createPeriod(adminRequest.graphql, 'Period 3 - Incident return', 'INCIDENT_RETURN')
     appRequestId = await submitRequest(applicantRequest.graphql, periodId, [
       [incident, new Map([['pass', handled]])],
       [tools, new Map([['pass', toolsAnswer]])],
@@ -95,7 +96,7 @@ test.describe.serial('A reviewer who sends back an answer two requirements read 
     const caused = reviewerPage.locator('.corrections-caused')
     await expect(caused).toContainText('Return to applicant required')
     await expect(caused).toContainText('Return the request to the applicant')
-    await expect(caused).not.toContainText('has not been told yet')
+    await expect(caused).not.toContainText('Not told yet')
     await expect(reviewerPage.locator('.corrections-outstanding')).toContainText('Return to applicant required')
     await expect(reviewerPage.locator('#complete-program-tasks')).toContainText('1 answer needs correction by the applicant. Return the request to the applicant to have it changed.')
   })
@@ -111,7 +112,7 @@ test.describe.serial('A correction that brings back an earlier shared answer let
   let appRequestId = 0
 
   test('Applicant - lists tools, then says they never handled an incident and submits', async ({ adminRequest, applicantRequest }) => {
-    const periodId = await createPeriod(adminRequest.graphql, 'INCIDENT_CONFIRM')
+    const periodId = await createPeriod(adminRequest.graphql, 'Period 4 - Incident confirm', 'INCIDENT_CONFIRM')
     appRequestId = await submitRequest(applicantRequest.graphql, periodId, [
       [incident, new Map([['pass', handled]])],
       [tools, new Map([['pass', toolsAnswer]])],
@@ -168,7 +169,7 @@ test.describe.serial('A correction that reveals a shared question never answered
   let appRequestId = 0
 
   test('Applicant - never handled an incident, so is never asked about tools, and submits', async ({ adminRequest, applicantRequest }) => {
-    const periodId = await createPeriod(adminRequest.graphql, 'INCIDENT_REVEAL')
+    const periodId = await createPeriod(adminRequest.graphql, 'Period 5 - Incident reveal', 'INCIDENT_REVEAL')
     appRequestId = await submitRequest(applicantRequest.graphql, periodId, [
       [incident, new Map([['pass', { handledIncidents: false }]])],
       ['on_call_rotation_prompt', new Map([['pass', { joinRotation: false }]])]
@@ -199,5 +200,55 @@ test.describe.serial('A correction that reveals a shared question never answered
     expect(state.actions.requestCorrections).toEqual(false)
     await expectAction(reviewerRequest.graphql, 'returnToApplicant', requestAction('returnToApplicant'), { appRequestId })
     await savePrompt(applicantRequest.graphql, appRequestId, tools, toolsAnswer)
+  })
+})
+
+test.describe.serial('A shared answer sent back while out of the applicant\'s reach still needs a return', { tag: '@rc' }, () => {
+  const troubleshooting = 'technical_troubleshooting_prompt'
+  let appRequestId = 0
+
+  test('Applicant - lists tools, then says they never handled an incident and submits', async ({ adminRequest, applicantRequest }) => {
+    const periodId = await createPeriod(adminRequest.graphql, 'Period 6 - Incident hidden', 'INCIDENT_HIDDEN')
+    appRequestId = await submitRequest(applicantRequest.graphql, periodId, [
+      [incident, new Map([['pass', handled]])],
+      [tools, new Map([['pass', toolsAnswer]])],
+      ['on_call_rotation_prompt', new Map([['pass', { joinRotation: true }]])]
+    ], async id => {
+      // the tools answer stays on file, out of reach
+      await savePrompt(applicantRequest.graphql, id, incident, { handledIncidents: false })
+    })
+  })
+
+  test('Reviewer - a targeted correction alone can be requested', async ({ reviewerRequest }) => {
+    await savePrompt(reviewerRequest.graphql, appRequestId, 'assess_technical_troubleshooting_prompt', { demonstrateTechincalTroubleshooting: false, complexity: 1 })
+    const state = await correctionsState(reviewerRequest.graphql, appRequestId)
+    expect(state.correctionsOutstanding.map(c => [c.promptKey, c.state])).toEqual([[troubleshooting, 'NOT_CORRECTED']])
+    expect(state.actions.requestCorrections).toEqual(true)
+  })
+
+  test('Reviewer - sending the hidden tools answer back takes precedence and blocks the targeted release', async ({ reviewerRequest }) => {
+    await savePrompt(reviewerRequest.graphql, appRequestId, assessment, { incidentsCredible: true, toolsVerified: false })
+    const state = await correctionsState(reviewerRequest.graphql, appRequestId)
+    // out of reach, so it awaits no correction and holds nothing - but the reviewer was told it needs a return
+    for (const prompt of rows(state, tools)) expect(prompt.awaitingCorrection).toEqual(false)
+    expect(row(state, assessment).correctionsCaused).toContainEqual(expect.objectContaining({ promptKey: tools, requiresReturn: true }))
+    expect(state.correctionsOutstanding.map(c => [c.promptKey, c.state])).toEqual([[troubleshooting, 'NOT_CORRECTED'], [tools, 'NEEDS_RETURN']])
+    expect(state.correctionsOutstanding.find(c => c.promptKey === tools)?.programsHeld).toEqual([])
+    expect(state.actions.requestCorrections).toEqual(false)
+  })
+
+  test('Reviewer - the banner says the request must be returned', async ({ reviewerPage }) => {
+    await reviewerPage.goto(`/requests/${appRequestId}/approve/${program}`)
+    const banner = reviewerPage.locator('.corrections-outstanding')
+    await expect(banner).toContainText('Return to applicant required')
+    await expect(banner).toContainText('Incident Tools')
+    await expect(banner).not.toContainText('Request corrections from applicant')
+  })
+
+  test('Reviewer - verifying the tools after all lets the targeted correction go out', async ({ reviewerRequest }) => {
+    await savePrompt(reviewerRequest.graphql, appRequestId, assessment, { incidentsCredible: true, toolsVerified: true })
+    const state = await correctionsState(reviewerRequest.graphql, appRequestId)
+    expect(state.correctionsOutstanding.map(c => [c.promptKey, c.state])).toEqual([[troubleshooting, 'NOT_CORRECTED']])
+    expect(state.actions.requestCorrections).toEqual(true)
   })
 })

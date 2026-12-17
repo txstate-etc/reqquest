@@ -439,7 +439,7 @@ registerEnumType(CorrectionState, {
     [CorrectionState.NOT_CORRECTED]: { description: 'The answer was invalidated and the applicant has not corrected it yet.' },
     [CorrectionState.UNANSWERED]: { description: 'A question that became required, usually because of a correction, and has not been answered.' },
     [CorrectionState.NEEDS_CONFIRMATION]: { description: 'A correction brought this question back with an earlier answer on file, which the applicant has to confirm or change.' },
-    [CorrectionState.NEEDS_RETURN]: { description: 'The answer is read by more than one applicant requirement, so it cannot be corrected while the request stays in review. The request has to be returned to the applicant.' }
+    [CorrectionState.NEEDS_RETURN]: { description: 'The answer is read by more than one applicant requirement, so it cannot be corrected while the request stays in review. The request has to be returned to the applicant. Also reported for such an answer that a reviewer invalidated while it is out of the applicant\'s reach, where it holds no program.' }
   }
 })
 
