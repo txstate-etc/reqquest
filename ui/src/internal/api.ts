@@ -681,6 +681,18 @@ class API extends APIBase {
     return this.mutationForDialog(response[phaseChange])
   }
 
+  async setCorrectionRequired (appRequestId: string, promptKey: string, required: boolean) {
+    const response = await this.client.mutation({
+      __name: 'SetCorrectionRequired',
+      setCorrectionRequired: {
+        __args: { appRequestId, promptKey, required },
+        success: true,
+        messages: { message: true, type: true, arg: true }
+      }
+    })
+    return this.mutationForDialog(response.setCorrectionRequired)
+  }
+
   async reclaimFromApplicant (appRequestId: string, discardChanges?: boolean) {
     const response = await this.client.mutation({
       __name: 'ReclaimFromApplicant',
@@ -1069,6 +1081,7 @@ class API extends APIBase {
           returnToOffer: true,
           returnToReview: true,
           review: true,
+          setCorrectionRequired: true,
           submit: true
         },
         applicableActions: {
@@ -1162,7 +1175,8 @@ class API extends APIBase {
               correctionsCaused: {
                 promptKey: true,
                 title: true,
-                requiresReturn: true
+                requiresReturn: true,
+                required: true
               },
               optOut: true,
               noDisplay: true,

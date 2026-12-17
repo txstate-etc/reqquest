@@ -269,7 +269,7 @@ export interface AppRequestActions {
     cancel: Scalars['Boolean']
     /** User may close this app request as a reviewer/admin. Separate from cancelling as the app request owner. */
     close: Scalars['Boolean']
-    /** User may complete the app request. All non-blocking workflow must be complete. */
+    /** User may complete the app request. All non-blocking workflow must be complete. Normally never true: the request completes on its own with its last application (completeApplication) or on entering non-blocking workflow with none open, so this only applies to a request left waiting by an older version. */
     completeRequest: Scalars['Boolean']
     /** User may complete the review app request. Sends the app request to the acceptance phase, or if there is no acceptance phase, to the non-blocking workflow or completion. */
     completeReview: Scalars['Boolean']
@@ -285,7 +285,7 @@ export interface AppRequestActions {
     requestCorrections: Scalars['Boolean']
     /** User may return this app request to the applicant phase. */
     returnToApplicant: Scalars['Boolean']
-    /** User may return to the non-blocking workflow phase from completion. */
+    /** User may reopen the non-blocking workflow once it is finished (the request is complete, or every program has been marked complete). False when no program has a non-blocking stage left to reopen, since nothing would change. */
     returnToNonBlocking: Scalars['Boolean']
     /** User may return the app request to the acceptance phase from non-blocking workflow or completion. */
     returnToOffer: Scalars['Boolean']
@@ -293,6 +293,8 @@ export interface AppRequestActions {
     returnToReview: Scalars['Boolean']
     /** Whether the user can view this app request as a reviewer. */
     review: Scalars['Boolean']
+    /** User may decide right now whether an invalidated applicant answer still has to be corrected (`setCorrectionRequired`): they hold the control and the request is in review. */
+    setCorrectionRequired: Scalars['Boolean']
     /** User may submit this app request either as or on behalf of the owner. */
     submit: Scalars['Boolean']
     /** User is able to see the acceptance UI. i.e. they are the applicant and the request is in the appropriate phase. */
@@ -616,6 +618,8 @@ export interface CorrectionCaused {
     promptKey: Scalars['String']
     /** The reason given for the invalidation. */
     reason: (Scalars['String'] | null)
+    /** False when a reviewer has decided the applicant does not have to correct this answer (see `setCorrectionRequired`). It is still listed so the decision can be seen and undone, but it holds nothing. */
+    required: Scalars['Boolean']
     /** True when the invalidated answer is read by more than one applicant requirement, so it cannot be sent as a targeted correction: the request has to be returned to the applicant for it to change. */
     requiresReturn: Scalars['Boolean']
     /** The title of the prompt that was invalidated. */
@@ -757,6 +761,8 @@ export interface Mutation {
     roleDeleteGrant: AccessRoleValidatedResponse
     roleUpdate: AccessRoleValidatedResponse
     roleUpdateGrant: AccessRoleValidatedResponse
+    /** Decide whether an applicant answer that a reviewer answer invalidated still has to be corrected. With `required` false the answer stays invalidated, so the correction remains on record, but it no longer holds any application, is not put to the applicant, and drops out of `correctionsOutstanding`; a targeted-corrections release left with nothing in it closes. The decision survives a return to the applicant and a reclaim, and resets to required whenever the invalidation is raised again or cleared. Only while the request is in review. */
+    setCorrectionRequired: ValidatedAppRequestResponse
     /** Submit the app request. Applications whose program has no reviewer questions (no PREAPPROVAL or APPROVAL requirements) advance on their own into their first blocking workflow stage or to REVIEW_COMPLETE; when nothing is left to review, the review is completed automatically as well. Applications ruled out before submission (PREQUAL or QUALIFICATION) do not hold that back. */
     submitAppRequest: ValidatedAppRequestResponse
     /** Toggle an existing note's persistent status. */
@@ -1039,6 +1045,8 @@ export interface RequirementPrompt {
     awaitingCorrection: Scalars['Boolean']
     /** The configuration data for this prompt in the app request's period. */
     configurationData: Scalars['JsonData']
+    /** False when a reviewer has decided this invalidated answer does not have to be corrected. The prompt stays `invalidated`, so the correction remains on record, but it holds no application (`awaitingCorrection` is false) and the applicant is not asked about it. Always true for a prompt that is not invalidated, and goes back to true whenever the invalidation is raised again or cleared. */
+    correctionRequired: Scalars['Boolean']
     /** The applicant answers on this app request that the answer to this prompt invalidated and that still await correction (reviewer prompts it invalidated are not listed - they show as invalidated on their own rows), each with whether it keeps this prompt's application from advancing. Empty for anyone not viewing as a reviewer. */
     correctionsCaused: CorrectionCaused[]
     /** The data that has been gathered from the user in response to this prompt. The schema is controlled by the question's implementation. */
@@ -1504,7 +1512,7 @@ export interface AppRequestActionsGenqlSelection{
     cancel?: boolean | number
     /** User may close this app request as a reviewer/admin. Separate from cancelling as the app request owner. */
     close?: boolean | number
-    /** User may complete the app request. All non-blocking workflow must be complete. */
+    /** User may complete the app request. All non-blocking workflow must be complete. Normally never true: the request completes on its own with its last application (completeApplication) or on entering non-blocking workflow with none open, so this only applies to a request left waiting by an older version. */
     completeRequest?: boolean | number
     /** User may complete the review app request. Sends the app request to the acceptance phase, or if there is no acceptance phase, to the non-blocking workflow or completion. */
     completeReview?: boolean | number
@@ -1520,7 +1528,7 @@ export interface AppRequestActionsGenqlSelection{
     requestCorrections?: boolean | number
     /** User may return this app request to the applicant phase. */
     returnToApplicant?: boolean | number
-    /** User may return to the non-blocking workflow phase from completion. */
+    /** User may reopen the non-blocking workflow once it is finished (the request is complete, or every program has been marked complete). False when no program has a non-blocking stage left to reopen, since nothing would change. */
     returnToNonBlocking?: boolean | number
     /** User may return the app request to the acceptance phase from non-blocking workflow or completion. */
     returnToOffer?: boolean | number
@@ -1528,6 +1536,8 @@ export interface AppRequestActionsGenqlSelection{
     returnToReview?: boolean | number
     /** Whether the user can view this app request as a reviewer. */
     review?: boolean | number
+    /** User may decide right now whether an invalidated applicant answer still has to be corrected (`setCorrectionRequired`): they hold the control and the request is in review. */
+    setCorrectionRequired?: boolean | number
     /** User may submit this app request either as or on behalf of the owner. */
     submit?: boolean | number
     /** User is able to see the acceptance UI. i.e. they are the applicant and the request is in the appropriate phase. */
@@ -1909,6 +1919,8 @@ export interface CorrectionCausedGenqlSelection{
     promptKey?: boolean | number
     /** The reason given for the invalidation. */
     reason?: boolean | number
+    /** False when a reviewer has decided the applicant does not have to correct this answer (see `setCorrectionRequired`). It is still listed so the decision can be seen and undone, but it holds nothing. */
+    required?: boolean | number
     /** True when the invalidated answer is read by more than one applicant requirement, so it cannot be sent as a targeted correction: the request has to be returned to the applicant for it to change. */
     requiresReturn?: boolean | number
     /** The title of the prompt that was invalidated. */
@@ -2095,6 +2107,10 @@ export interface MutationGenqlSelection{
     roleDeleteGrant?: (AccessRoleValidatedResponseGenqlSelection & { __args: {grantId: Scalars['ID']} })
     roleUpdate?: (AccessRoleValidatedResponseGenqlSelection & { __args: {role: AccessRoleInput, roleId: Scalars['ID'], validateOnly?: (Scalars['Boolean'] | null)} })
     roleUpdateGrant?: (AccessRoleValidatedResponseGenqlSelection & { __args: {grant: AccessRoleGrantUpdate, grantId: Scalars['ID'], validateOnly?: (Scalars['Boolean'] | null)} })
+    /** Decide whether an applicant answer that a reviewer answer invalidated still has to be corrected. With `required` false the answer stays invalidated, so the correction remains on record, but it no longer holds any application, is not put to the applicant, and drops out of `correctionsOutstanding`; a targeted-corrections release left with nothing in it closes. The decision survives a return to the applicant and a reclaim, and resets to required whenever the invalidation is raised again or cleared. Only while the request is in review. */
+    setCorrectionRequired?: (ValidatedAppRequestResponseGenqlSelection & { __args: {appRequestId: Scalars['ID'], 
+    /** The key of the invalidated applicant prompt. */
+    promptKey: Scalars['String'], required: Scalars['Boolean']} })
     /** Submit the app request. Applications whose program has no reviewer questions (no PREAPPROVAL or APPROVAL requirements) advance on their own into their first blocking workflow stage or to REVIEW_COMPLETE; when nothing is left to review, the review is completed automatically as well. Applications ruled out before submission (PREQUAL or QUALIFICATION) do not hold that back. */
     submitAppRequest?: (ValidatedAppRequestResponseGenqlSelection & { __args: {appRequestId: Scalars['ID']} })
     /** Toggle an existing note's persistent status. */
@@ -2423,6 +2439,8 @@ export interface RequirementPromptGenqlSelection{
     awaitingCorrection?: boolean | number
     /** The configuration data for this prompt in the app request's period. */
     configurationData?: boolean | number
+    /** False when a reviewer has decided this invalidated answer does not have to be corrected. The prompt stays `invalidated`, so the correction remains on record, but it holds no application (`awaitingCorrection` is false) and the applicant is not asked about it. Always true for a prompt that is not invalidated, and goes back to true whenever the invalidation is raised again or cleared. */
+    correctionRequired?: boolean | number
     /** The applicant answers on this app request that the answer to this prompt invalidated and that still await correction (reviewer prompts it invalidated are not listed - they show as invalidated on their own rows), each with whether it keeps this prompt's application from advancing. Empty for anyone not viewing as a reviewer. */
     correctionsCaused?: CorrectionCausedGenqlSelection
     /** The data that has been gathered from the user in response to this prompt. The schema is controlled by the question's implementation. */

@@ -46,5 +46,14 @@ export const promptMigrations: DatabaseMigration[] = [
       if (!existing.has('invalidatedByPromptKey')) await db.execute('ALTER TABLE requirement_prompts ADD COLUMN invalidatedByPromptKey VARCHAR(255) NULL AFTER invalidatedReason')
       if (!existing.has('awaitingCorrection')) await db.execute('ALTER TABLE requirement_prompts ADD COLUMN awaitingCorrection TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER invalidatedByPromptKey')
     }
+  },
+  {
+    // correctionRequired: a reviewer may decide an invalidated answer does not have to be corrected. It stays
+    // invalidated, so the record of the correction survives, but it no longer holds any application.
+    id: '20261217000000',
+    execute: async (db: Queryable) => {
+      const existing = new Set(await db.getvals<string>("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'requirement_prompts'"))
+      if (!existing.has('correctionRequired')) await db.execute('ALTER TABLE requirement_prompts ADD COLUMN correctionRequired TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER awaitingCorrection')
+    }
   }
 ]

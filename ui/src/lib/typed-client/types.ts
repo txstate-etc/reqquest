@@ -666,6 +666,9 @@ export default {
             "review": [
                 48
             ],
+            "setCorrectionRequired": [
+                48
+            ],
             "submit": [
                 48
             ],
@@ -1284,6 +1287,9 @@ export default {
             "reason": [
                 102
             ],
+            "required": [
+                48
+            ],
             "requiresReturn": [
                 48
             ],
@@ -1833,6 +1839,23 @@ export default {
                     ],
                     "validateOnly": [
                         48
+                    ]
+                }
+            ],
+            "setCorrectionRequired": [
+                104,
+                {
+                    "appRequestId": [
+                        62,
+                        "ID!"
+                    ],
+                    "promptKey": [
+                        102,
+                        "String!"
+                    ],
+                    "required": [
+                        48,
+                        "Boolean!"
                     ]
                 }
             ],
@@ -2536,6 +2559,9 @@ export default {
             ],
             "configurationData": [
                 67
+            ],
+            "correctionRequired": [
+                48
             ],
             "correctionsCaused": [
                 54

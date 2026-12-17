@@ -43,7 +43,7 @@ export const rqAccessSeed: AccessRoleGrantDefinition = {
         allow: true },
       {
         controlGroup: 'AppRequest',
-        controls: ['review', 'return', 'reclaim', 'request_corrections', 'reopen', 'close', 'offer'],
+        controls: ['review', 'return', 'reclaim', 'request_corrections', 'waive_corrections', 'reopen', 'close', 'offer'],
         allow: true
       },
       {

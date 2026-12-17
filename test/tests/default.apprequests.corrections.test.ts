@@ -84,7 +84,9 @@ test.describe.serial('Reviewer-initiated corrections reach the applicant when th
     await suPage.goto(`/requests/${appRequestId}/approve/adopt_a_cat_program`)
     const notice = suPage.locator('.corrections-caused')
     await expect(notice).toHaveCount(1)
-    await expect(notice).toContainText('Correction required from the applicant')
+    // su may switch the correction, so the title's "required" is the underlined text that opens the dropdown
+    await expect(notice.locator('.corrections-caused-title')).toHaveText('Correction required from the applicant')
+    await expect(notice.getByRole('button', { name: 'Make correction required or not' })).toHaveText('required')
     await expect(notice.locator('.corrections-caused-prompt')).toHaveText(review.correctionsCaused[0].title)
     await expect(notice).not.toContainText(vaccineReason)
     await expect(notice).not.toContainText('Holding')

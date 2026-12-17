@@ -89,6 +89,7 @@ export class RequirementPrompt extends Prompt {
     this.invalidatedReason = row.invalidatedReason ?? undefined
     this.invalidatedByPromptKey = row.invalidatedByPromptKey ?? undefined
     this.awaitingCorrection = !!row.awaitingCorrection
+    this.correctionRequired = row.correctionRequired !== 0
     this.visibility = row.visibility
     this.moot = !!row.moot
     this.locked = !!row.locked
@@ -121,6 +122,7 @@ export class RequirementPrompt extends Prompt {
       invalidatedReason: prompt.invalidatedReason ?? null,
       invalidatedByPromptKey: prompt.invalidatedByPromptKey ?? null,
       awaitingCorrection: prompt.awaitingCorrection ? 1 : 0,
+      correctionRequired: prompt.correctionRequired ? 1 : 0,
       visibility: prompt.visibility,
       applicationPhase: prompt.applicationPhase,
       workflowStage: prompt.workflowStage,
@@ -146,6 +148,9 @@ export class RequirementPrompt extends Prompt {
 
   @Field({ description: 'True when this prompt is invalidated and that is keeping its application from advancing: the application reaches the prompt under a requirement that still decides its outcome. An invalidated prompt can be false here, when an earlier requirement already disqualified the application or the prompt is not reached in it. Computed by every evaluation, per application, so a prompt shared by several applications is true in each one it holds.' })
   awaitingCorrection: boolean
+
+  @Field({ description: 'False when a reviewer has decided this invalidated answer does not have to be corrected. The prompt stays `invalidated`, so the correction remains on record, but it holds no application (`awaitingCorrection` is false) and the applicant is not asked about it. Always true for a prompt that is not invalidated, and goes back to true whenever the invalidation is raised again or cleared.' })
+  correctionRequired: boolean
 
   @Field(type => PromptVisibility, { description: 'The visibility of the prompt on the request. This is used to determine whether the prompt should be shown to the user in the UI.' })
   visibility: PromptVisibility
@@ -200,6 +205,9 @@ export class CorrectionCaused {
 
   @Field({ description: 'True when the invalidated answer is read by more than one applicant requirement, so it cannot be sent as a targeted correction: the request has to be returned to the applicant for it to change.' })
   requiresReturn!: boolean
+
+  @Field({ description: 'False when a reviewer has decided the applicant does not have to correct this answer (see `setCorrectionRequired`). It is still listed so the decision can be seen and undone, but it holds nothing.' })
+  required!: boolean
 }
 
 @InputType()

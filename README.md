@@ -686,6 +686,16 @@ reviewer's again. The applicant's change invalidates the reviewer's check in the
 how the reviewer comes to look at it again. When nothing is left in the set the release closes by
 itself; if the reviewer rejects the correction, it has to be released again.
 
+#### Continuing without a correction
+An invalidated applicant answer holds every program that reaches it until the applicant corrects it. When
+that is never going to happen - typically after a request was returned and then reclaimed - a reviewer with the
+`AppRequest.waive_corrections` control can switch the correction to **Not required**, in the notice under the
+reviewer answer that caused it (`setCorrectionRequired` in the API). The answer stays marked as sent back, so
+the history is kept, but it no longer holds anything, the applicant is not asked about it, and a targeted
+release left with nothing in it closes. The program then moves on with whatever status the answers on file
+produce. The decision survives a return to the applicant and a reclaim, can be switched back to **Required**
+while the request is in review, and starts over as required if the answer is sent back again.
+
 #### What a correction can set off
 A requirement's `resolve` only sees the answers to its own prompts and the statuses of earlier
 requirements, so a corrected answer to prompt P can reach another applicant prompt Q only in these ways:

@@ -7,7 +7,7 @@
   import { enumPromptVisibility, enumRequirementStatus, enumRequirementType, PromptIndicators, statusReasonsToFeedback, statusReasonsToFieldFeedback, phaseChangeSuccessMessage, type PhaseChangeMutations, type StatusReason } from '@reqquest/ui'
   import { sharedPromptBlockers, programCorrectionsText, correctionReturnSummary, isInlineReviewerEditPrompt, isDisplayablePrompt, hasDisplayablePrompts, RenderDisplayComponent, applicantRequirementTypes, reviewerRequirementTypes, isProgramComplete, api, getApplicationStatusInfo, PromptSaveQueue, type BasicRequestData } from '$internal'
   import { confirmationStore, FormInlineNotification, Panel, PanelFormDialog, TagSet, UISHELL_STICKY_CONTEXT, type UIShellStickyStore } from '@txstate-mws/carbon-svelte'
-  import { InlineNotification, Tooltip } from 'carbon-components-svelte'
+  import { InlineNotification, Select, SelectItem, Tooltip } from 'carbon-components-svelte'
   import { uiRegistry } from '$local';
   import { Button } from 'carbon-components-svelte'
   import type { PageData } from '../../routes/requests/[id]/approve/[programKey]/$types'
@@ -174,6 +174,31 @@
     }
     knownStatusLabels = labels
     knownStatusAppRequestId = appRequestId
+  }
+
+  // A reviewer deciding that an answer they sent back does, or does not, still have to be corrected. Fires as soon as the
+  // dropdown changes; the refresh then redraws the notice, the top-of-page notice and the "Complete program tasks" panel.
+  let savingCorrectionRequired = false
+  // the Required / Not required choice reads as underlined text until it is clicked, and only then becomes a dropdown
+  const CORRECTION_REQUIRED_HINT = 'Make correction required or not'
+  let editingCorrectionRequired: string | undefined
+  function focusCorrectionSelect (node: HTMLElement) {
+    node.querySelector('select')?.focus()
+  }
+  async function setCorrectionRequired (promptKey: string, required: boolean) {
+    savingCorrectionRequired = true
+    try {
+      const response = await api.setCorrectionRequired(appRequest.id, promptKey, required)
+      if (!response.success) {
+        toasts.add({ type: 'error', title: 'Action Failed', message: response.messages.map(m => m.message).join('\n') || 'An unknown error occurred.' })
+      }
+    } catch (err: any) {
+      toasts.add({ type: 'error', title: 'Action Failed', message: err?.message ?? 'An unknown error occurred.' })
+    } finally {
+      // also after a failure, so the dropdown goes back to what is on file
+      await refreshReviewData()
+      savingCorrectionRequired = false
+    }
   }
 
   async function refreshReviewData () {
@@ -475,16 +500,59 @@
             {@const large = editMode && def?.formMode !== 'full' ? def?.formMode === 'large' : def?.displayMode === 'large'}
             {@const dtid = `dt-title-${prompt.id}`}
             {@const disabled = isPromptDisabled(application, section, requirement, prompt)}
+            {#snippet correctionRequiredSelect(correction: typeof prompt.correctionsCaused[number], lowercase: boolean)}
+              {@const editKey = `${prompt.id}:${correction.promptKey}`}
+              {@const label = correction.required ? 'Required' : 'Not required'}
+              {#if editingCorrectionRequired === editKey && !savingCorrectionRequired}
+                <!-- shown only while choosing: leaving it, Escape, or a choice puts the underlined text back -->
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <span class="corrections-caused-required-edit" use:focusCorrectionSelect
+                  on:focusout={() => { if (editingCorrectionRequired === editKey) editingCorrectionRequired = undefined }}
+                  on:keydown={e => { if (e.key === 'Escape') editingCorrectionRequired = undefined }}>
+                  <Select class="corrections-caused-required" size="sm" inline hideLabel labelText={CORRECTION_REQUIRED_HINT} selected={correction.required ? 'required' : 'waived'}
+                    on:update={e => { const required = e.detail === 'required'; if (required !== correction.required) { editingCorrectionRequired = undefined; void setCorrectionRequired(correction.promptKey, required) } }}>
+                    <SelectItem value="required" text={lowercase ? 'required' : 'Required'} />
+                    <SelectItem value="waived" text={lowercase ? 'not required' : 'Not required'} />
+                  </Select>
+                </span>
+              {:else}
+                <button type="button" class="corrections-caused-required-toggle" title={CORRECTION_REQUIRED_HINT} aria-label={`${CORRECTION_REQUIRED_HINT}, currently ${label.toLowerCase()}`} disabled={savingCorrectionRequired}
+                  on:click={() => { editingCorrectionRequired = editKey }}>{lowercase ? label.toLowerCase() : label}</button>
+              {/if}
+            {/snippet}
             {#snippet correctionsCausedNotice()}
               {#if prompt.correctionsCaused.length && !prompt.invalidated}
                 {@const returnSummary = correctionReturnSummary(prompt.correctionsCaused)}
-                <InlineNotification class="corrections-caused" kind="warning" title={returnSummary ? 'Return to applicant required' : 'Correction required from the applicant'} lowContrast hideCloseButton>
+                {@const anyRequired = prompt.correctionsCaused.some(c => c.required)}
+                {@const mayWaive = !!basicRequestData?.actions.setCorrectionRequired}
+                <!-- one question and nothing else to say in the title: the title's own "required" is the dropdown. Otherwise each question gets one. -->
+                {@const titleSelect = mayWaive && prompt.correctionsCaused.length === 1 && !returnSummary}
+                <InlineNotification class="corrections-caused" kind={anyRequired ? 'warning' : 'info'} title={returnSummary ? 'Return to applicant required' : anyRequired ? 'Correction required from the applicant' : 'Correction not required from the applicant'} lowContrast hideCloseButton>
+                  <svelte:fragment slot="titleChildren">
+                    {#if titleSelect}
+                      <span class="corrections-caused-title">Correction {@render correctionRequiredSelect(prompt.correctionsCaused[0], true)} from the applicant</span>
+                    {:else}
+                      {returnSummary ? 'Return to applicant required' : anyRequired ? 'Correction required from the applicant' : 'Correction not required from the applicant'}
+                    {/if}
+                  </svelte:fragment>
                   <!-- not a nested dl the page's own dl.prompts styles every dt/dd beneath it -->
                   <div class="corrections-caused-detail">
-                    <span class="corrections-caused-label">{prompt.correctionsCaused.length > 1 ? 'Questions' : 'Question'}</span>
-                    <div class="corrections-caused-prompt">{prompt.correctionsCaused.map(c => c.title).join(', ')}</div>
-                    <span class="corrections-caused-label">Applicant</span>
-                    <div>{returnSummary ? 'Must be returned to correct' : basicRequestData?.correctionsRequestedAt ? 'Asked to correct' : 'Not told yet'}</div>
+                    {#each prompt.correctionsCaused as correction, i (correction.promptKey)}
+                      <span class="corrections-caused-label">{i > 0 ? '' : prompt.correctionsCaused.length > 1 ? 'Questions' : 'Question'}</span>
+                      <div class="corrections-caused-row">
+                        <span class="corrections-caused-prompt">{correction.title}</span>
+                        {#if mayWaive && !titleSelect}
+                          {@render correctionRequiredSelect(correction, false)}
+                        {:else if !mayWaive && prompt.correctionsCaused.length > 1}
+                          <!-- no permission to change it: the same words as plain text, no underline, tooltip or label. A single question's state is in the title. -->
+                          <span class="corrections-caused-waived">{correction.required ? 'Required' : 'Not required'}</span>
+                        {/if}
+                      </div>
+                    {/each}
+                    {#if anyRequired}
+                      <span class="corrections-caused-label">Applicant</span>
+                      <div>{returnSummary ? 'Must be returned to correct' : basicRequestData?.correctionsRequestedAt ? 'Asked to correct' : 'Not told yet'}</div>
+                    {/if}
                   </div>
                   {#if returnSummary}
                     <div class="corrections-caused-note">{returnSummary}</div>
@@ -729,6 +797,48 @@
   }
   .corrections-caused-label {
     color: var(--cds-text-secondary);
+  }
+  .corrections-caused-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.25rem 1rem;
+  }
+  .corrections-caused-title {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.375rem;
+  }
+  /* the dropdown stands in for a word of the title, so it takes the title's weight and no more room than the word */
+  .corrections-caused-title :global(.bx--select-input) {
+    font-weight: 600;
+  }
+  .corrections-caused-title :global(.bx--select--inline),
+  .corrections-caused-title :global(.bx--select-input__wrapper) {
+    width: auto;
+  }
+  .corrections-caused-required-toggle {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    /* the standard link blue, so it reads as something to click */
+    color: var(--cds-link-01, #0f62fe);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .corrections-caused-required-toggle:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+  .corrections-caused-required-toggle:focus-visible {
+    outline: 2px solid var(--cds-focus, #0f62fe);
+    outline-offset: 2px;
+  }
+  .corrections-caused-row :global(.corrections-caused-required) {
+    flex: 0 0 auto;
   }
   .corrections-caused-note {
     flex-basis: 100%;
