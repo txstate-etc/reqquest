@@ -125,7 +125,8 @@ const application_management_support: ProgramDefinition = {
     'incident_response_req',
     'on_call_rotation_req',
     'assess_incident_response_req',
-    'operations_career_rating_req'
+    'operations_career_rating_req',
+    'operations_automation_assessment_req'
   ],
   workflowStages: [
     overrideGpaWarningWorkflow
