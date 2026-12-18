@@ -1,6 +1,7 @@
 import { DateTime } from 'luxon'
 import { expect, loginAs, test } from './fixtures.js'
 import { answerAvailable, applicationAction, expectAction, getState, requestAction, updatePromptMutation, type Graphql } from './complex.flow.js'
+import { savePrompt } from './corrections.flow.js'
 
 /**
  * A program that is review complete locks the answers it read, and a lock is per question across the whole request.
@@ -50,6 +51,7 @@ type ReverseApplication = {
   reverseHiddenBlockers: boolean
   reverseBlockedBy: { programKey: string, title: string }[]
   actions: { reverseWorkflow: boolean }
+  workflowStage: { key: string } | null
   requirements: { type: string, prompts: { key: string, actions: { update: boolean } }[] }[]
 }
 const reverseQuery = `
@@ -57,6 +59,7 @@ const reverseQuery = `
     appRequests(filter: { ids: $ids }) {
       applications {
         id programKey phase reversePending reverseHiddenBlockers
+        workflowStage { key }
         reverseBlockedBy { programKey title }
         actions { reverseWorkflow }
         requirements { type prompts { key actions { update } } }
@@ -257,5 +260,141 @@ test.describe.serial('A reverse that another review-complete program would leave
     const waitingEntries = activity.filter(a => ['Requested', 'Cancelled'].includes(a.action) || (a.action === 'Reversed' && a.description.includes('as requested')))
     expect(waitingEntries.length).toBeGreaterThanOrEqual(3)
     for (const entry of waitingEntries) expect(entry.description).not.toContain(holderTitle)
+  })
+})
+
+/**
+ * The same hold on a program whose review is finished from a section, not the "Complete program tasks" panel. Software
+ * Development still has non-blocking workflow open, and its reverse steps back onto its blocking stage, whose one
+ * question Project Management reads (software_second_review_on_file_req). The wait is asked for with "Edit answers",
+ * and its state is shown beside the button that replaces it.
+ */
+const section = 'software_development'
+const sectionTitle = 'Software Development'
+const sectionHolder = 'project_management'
+const sectionHolderTitle = 'Project Management'
+const secondEyes = 'reviewer_software_development_second_eyes_prompt'
+const sectionOptOutPromptKeys = ['operations_infrastructure_opt_out_prompt', 'application_management_opt_out_prompt', 'help_desk_opt_out_prompt']
+const sectionApplicantAnswers = new Map<string, Map<string, any>>([
+  ['pre_qual_prompt', new Map([['pass', { gpa: 3.5, availability: true, acknowledgeExpectations: true }]])],
+  ['pre_qual_user_info_prompt', new Map([['pass', { correct: true }]])],
+  ['future_communication_opt_in_prompt', new Map([['pass', { optIn: true }]])],
+  ['data_related_puzzle_prompt', new Map([['pass', { puzzleAnswer: 'Join the two tables on the shared key.' }]])],
+  ['outside_class_example_prompt', new Map([['pass', { outsideClassExample: true, description: 'Built a scheduling app for a student club.' }]])],
+  ['critical_thinking_prompt', new Map([['pass', { criticalThinkingAnswer: 'Profile first, then optimize the slowest query.' }]])],
+  ['communication_prompt', new Map([['pass', { describeCommunication: 'Ran the weekly status meeting for a class project.' }]])],
+  ['organization_prompt', new Map([['pass', { describeOrganization: 'Kept the project board and deadlines current.' }]])],
+  ['reccomendation_letter_prompt', new Map([['pass', { reccomendationLetter: { _type: 'UploadInfo', multipartIndex: 0, name: 'letter.pdf', mime: 'application/pdf', size: 1024 } }]])]
+])
+const sectionReviewerAnswers = new Map<string, Map<string, any>>([
+  ['assess_data_related_puzzle_prompt', new Map([['pass', { score: 'Good' }]])],
+  ['assess_outside_class_example_prompt', new Map([['pass', { showCriticalThinking: true, explanation: 'Clear example.' }]])],
+  ['assess_critical_thinking_prompt', new Map([['pass', { realIssue: true, feasable: true }]])],
+  ['assess_reccomendation_letter_prompt', new Map([['pass', { score: 'Good' }]])],
+  ['verify_reccomendation_letter_prompt', new Map([['pass', { authentic: true, addressesTechnicalSkills: true, relationship: 'Professor' }]])],
+  ['assess_communication_prompt', new Map([['pass', { demonstrateCommunication: true }]])],
+  ['assess_attention_detail_prompt', new Map([['pass', { demonstrateAttentionDetail: true, grammarErrors: false }]])],
+  ['assess_organization_prompt', new Map([['pass', { demonstrateOrganization: true }]])]
+])
+
+test.describe.serial('A held reverse on a program whose review is finished from a section', { tag: ['@rc', '@reverselock'] }, () => {
+  let appRequestId = 0
+
+  test('Applicant - apply to both programs, opt out of the rest and submit', async ({ adminRequest, applicantRequest }) => {
+    const { createPeriod } = await adminRequest.graphql<{ createPeriod: { period: { id: string } } }>(`
+      mutation CreatePeriod($name: String!, $code: String!, $openDate: DateTime!, $closeDate: DateTime!) {
+        createPeriod(period: { name: $name, code: $code, openDate: $openDate, closeDate: $closeDate }, validateOnly: false) { period { id } }
+      }
+    `, { name: '2025 reverse lock section', code: 'REVERSE_LOCK_SECTION', openDate, closeDate })
+    const periodId = String(createPeriod.period.id)
+    await adminRequest.graphql('mutation ($periodId: ID!) { markPeriodReviewed(periodId: $periodId) { period { id } } }', { periodId })
+    const { createAppRequest } = await applicantRequest.graphql<{ createAppRequest: { appRequest: { id: number } | null, messages: { message: string }[] } }>(`
+      mutation ($login: String!, $periodId: ID!) {
+        createAppRequest(login: $login, periodId: $periodId, validateOnly: false) { appRequest { id } messages { message } }
+      }
+    `, { login: 'applicant', periodId })
+    expect(createAppRequest.appRequest, createAppRequest.messages.map(m => m.message).join('; ')).not.toBeNull()
+    appRequestId = createAppRequest.appRequest!.id
+    await answerAvailable(applicantRequest.graphql, appRequestId, sectionApplicantAnswers)
+    const state = await getState(applicantRequest.graphql, appRequestId)
+    for (const key of sectionOptOutPromptKeys) {
+      const prompt = state.applications.flatMap(a => a.requirements.flatMap(r => r.prompts)).find(p => p.key === key)!
+      await expectAction(applicantRequest.graphql, 'updatePrompt', updatePromptMutation, { promptId: prompt.id, data: optOut })
+    }
+    await expectAction(applicantRequest.graphql, 'submitAppRequest', requestAction('submitAppRequest'), { appRequestId })
+  })
+
+  test('Reviewer - both programs review complete: the one that reads the second review holds the other', async ({ reviewerRequest }) => {
+    await answerAvailable(reviewerRequest.graphql, appRequestId, sectionReviewerAnswers)
+    let app = await reverseState(reviewerRequest.graphql, appRequestId)
+    const sectionId = app(section).id
+    expect(app(section).phase).toEqual('READY_FOR_WORKFLOW')
+    expect(app(sectionHolder).phase).toEqual('READY_FOR_WORKFLOW')
+
+    // the second review has to be on file before the program that reads it is completed, or that lock would keep it from being answered
+    await expectAction(reviewerRequest.graphql, 'advanceWorkflow', applicationAction('advanceWorkflow'), { applicationId: sectionId })
+    await savePrompt(reviewerRequest.graphql, appRequestId, secondEyes, { score: 80 })
+    await expectAction(reviewerRequest.graphql, 'advanceWorkflow', applicationAction('advanceWorkflow'), { applicationId: sectionId })
+    app = await reverseState(reviewerRequest.graphql, appRequestId)
+    expect(app(section).phase).toEqual('REVIEW_COMPLETE')
+    expect(app(section).reverseBlockedBy).toEqual([])
+
+    await expectAction(reviewerRequest.graphql, 'advanceWorkflow', applicationAction('advanceWorkflow'), { applicationId: app(sectionHolder).id })
+    app = await reverseState(reviewerRequest.graphql, appRequestId)
+    expect(app(sectionHolder).phase).toEqual('REVIEW_COMPLETE')
+    expect(app(section).reverseBlockedBy).toEqual([{ programKey: sectionHolder, title: sectionHolderTitle }])
+  })
+
+  test('Reviewer - "Edit answers" offers to wait, and the section then shows the pending state beside "Cancel edit request"', async ({ reviewerPage, reviewerRequest }) => {
+    await reviewerPage.goto(`/requests/${appRequestId}/approve/${section}`)
+    const editAnswers = reviewerPage.getByRole('button', { name: 'Edit answers' })
+    await expect(editAnswers).toHaveCount(1)
+    await editAnswers.click()
+    const dialog = reviewerPage.getByRole('dialog').filter({ hasText: 'cannot be edited yet' })
+    await expect(dialog).toContainText(`These questions are also used by "${sectionHolderTitle}", which is review complete`)
+    // asked from a review section, so the choice is worded for the review, not for the panel
+    await expect(dialog).toContainText(`You can keep "${sectionTitle}" review complete, or`)
+    await expect(dialog.getByRole('button', { name: 'Keep program complete' })).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Keep review complete' }).click()
+    await expect(editAnswers).toHaveCount(1)
+
+    await editAnswers.click()
+    await reviewerPage.getByRole('dialog').filter({ hasText: 'cannot be edited yet' }).getByRole('button', { name: 'Reopen when available' }).click()
+    const pending = reviewerPage.locator('.reverse-pending')
+    await expect(pending).toHaveCount(1)
+    await expect(pending).toContainText(`Edit pending. This program returns to 'In review' when "${sectionHolderTitle}" is reopened.`)
+    await expect(pending.getByRole('link', { name: `Open ${sectionHolderTitle}` })).toBeVisible()
+    await expect(reviewerPage.getByRole('button', { name: 'Cancel edit request' })).toHaveCount(1)
+    await expect(editAnswers).toHaveCount(0)
+    await expect(reviewerPage.getByRole('button', { name: 'Mark review complete' })).toHaveCount(0)
+    // this program is not finished from the panel, so the panel says nothing about the wait
+    await expect(reviewerPage.locator('.completion-pending')).toHaveCount(0)
+    let app = await reverseState(reviewerRequest.graphql, appRequestId)
+    expect(app(section).reversePending).toEqual(true)
+    expect(app(section).phase).toEqual('REVIEW_COMPLETE')
+
+    await reviewerPage.getByRole('button', { name: 'Cancel edit request' }).click()
+    await expect(editAnswers).toHaveCount(1)
+    await expect(pending).toHaveCount(0)
+    app = await reverseState(reviewerRequest.graphql, appRequestId)
+    expect(app(section).reversePending).toEqual(false)
+    expect(app(section).phase).toEqual('REVIEW_COMPLETE')
+  })
+
+  test('Reviewer - reopening the other program puts the waiting one back on its blocking stage, editable', async ({ reviewerPage, reviewerRequest }) => {
+    await reviewerPage.goto(`/requests/${appRequestId}/approve/${section}`)
+    await reviewerPage.getByRole('button', { name: 'Edit answers' }).click()
+    await reviewerPage.getByRole('dialog').filter({ hasText: 'cannot be edited yet' }).getByRole('button', { name: 'Reopen when available' }).click()
+    await reviewerPage.locator('.reverse-pending').getByRole('link', { name: `Open ${sectionHolderTitle}` }).click()
+    await expect(reviewerPage).toHaveURL(new RegExp(`/requests/${appRequestId}/approve/${sectionHolder}$`))
+    await reviewerPage.getByRole('button', { name: 'Edit program' }).click()
+    await expect(reviewerPage.getByText(`"${sectionTitle}" also returned to 'In review', as requested.`)).toBeVisible()
+
+    const app = await reverseState(reviewerRequest.graphql, appRequestId)
+    expect(app(section).phase).not.toEqual('REVIEW_COMPLETE')
+    expect(app(section).workflowStage?.key).toEqual('software_development_blocking_second_eyes')
+    expect(app(section).reversePending).toEqual(false)
+    const score = app(section).requirements.flatMap(r => r.prompts).find(p => p.key === secondEyes)!
+    expect(score.actions.update).toEqual(true)
   })
 })

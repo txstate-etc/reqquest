@@ -173,6 +173,7 @@ declare module '@reqquest/api' {
       | 'reviewer_override_gpa_warning_req'
       | 'reviewer_software_development_second_eyes_req'
       | 'software_dev_opt_out_req'
+      | 'software_second_review_on_file_req'
       | 'state_residence_confirmation_req'
       | 'state_residence_prequal_req'
       | 'state_residence_req'
